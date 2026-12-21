@@ -43,7 +43,7 @@ add_library(matchcl_obj OBJECT
   src/progress.c src/sha256.c src/mm.c src/weights.c
   src/roma.c src/eloftr.c src/disk.c src/adalam.c
   src/matcher.c src/matcher_roma.c src/matcher_eloftr.c src/matcher_disk.c
-  src/models.c src/robust.c src/maxflow.c
+  src/models.c src/robust.c src/maxflow.c src/sample.c src/tiles.c
   ${GENERATED_KERNELS})
 target_include_directories(matchcl_obj PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -94,6 +94,21 @@ if(MATCHCL_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(robust_check PRIVATE matchcl_obj OpenCL::OpenCL m)
   target_compile_definitions(robust_check PRIVATE _GNU_SOURCE)
+
+  # The P4 tile loop and sampler (tests/tiles_check.c, and
+  # tests/sample_check.c with tests/sample_compare.py for the KDE).
+  add_executable(tiles_check tests/tiles_check.c)
+  target_include_directories(tiles_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR})
+  target_link_libraries(tiles_check PRIVATE matchcl_obj OpenCL::OpenCL m)
+  target_compile_definitions(tiles_check PRIVATE _GNU_SOURCE)
+
+  add_executable(sample_check tests/sample_check.c)
+  target_include_directories(sample_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR})
+  target_link_libraries(sample_check PRIVATE matchcl_obj OpenCL::OpenCL m)
+  target_compile_definitions(sample_check PRIVATE _GNU_SOURCE)
 
   # The weight layer (sha256, lookup, offline fetch) and the
   # checkpoint readers (tests/pth_make.py makes the fixtures).

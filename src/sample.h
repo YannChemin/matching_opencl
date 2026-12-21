@@ -48,8 +48,8 @@ void sample_opts_init(struct sample_opts *o);
  * the same input and options give the same indices. All-zero
  * certainties select nothing, with a warning. */
 void mc_sample(int n, const float *x1, const float *y1, const float *x2,
-               const float *y2, const float *cert,
-               const struct sample_opts *o, int *idx, int *n_out);
+               const float *y2, const float *cert, const struct sample_opts *o,
+               int *idx, int *n_out);
 
 /* The balancing KDE on its own: the Gaussian density of n points given
  * as n rows of four coordinates (x1, y1, x2, y2), each axis normalised

@@ -56,6 +56,12 @@ void tiles_rect(const struct tiles_plan *p, int i, int *x0, int *y0, int *w,
     ty = i / p->ntx;
     *x0 = tx * p->step;
     *y0 = ty * p->step;
+    /* The last tile of a row or column ends on the region's edge: its
+     * origin shifts back and the tile keeps its full size (main.c). */
+    if (*x0 + p->tile > p->img_w)
+        *x0 = p->img_w > p->tile ? p->img_w - p->tile : 0;
+    if (*y0 + p->tile > p->img_h)
+        *y0 = p->img_h > p->tile ? p->img_h - p->tile : 0;
     *w = p->img_w - *x0 < p->tile ? p->img_w - *x0 : p->tile;
     *h = p->img_h - *y0 < p->tile ? p->img_h - *y0 : p->tile;
 }
@@ -75,7 +81,7 @@ struct tpending {
  * them. A bin holds the matches of one r x r cell; a candidate looks
  * at the nine bins around it. */
 struct tentry {
-    int32_t p;    /* Index into the pending array. */
+    int32_t p; /* Index into the pending array. */
     int32_t ix, iy;
     int32_t next; /* Next entry of the same bin, -1 at the end. */
 };
@@ -163,11 +169,12 @@ static void grid_put(struct tgrid *g, int p, double x, double y)
     g->e[g->ne++] = e;
 }
 
-/* The deepest alive match of a neighbouring tile within r of (x, y),
- * its pending index, or -1; ties go to the earlier match (tile order). */
+/* The deepest alive match of another tile within r of (x, y), its
+ * pending index, or -1; ties go to the earlier match (tile order).
+ * Any tile pair, not just neighbours: the shifted last tile can reach
+ * back over a tile two positions away when the overlap is large. */
 static int grid_rival(const struct tgrid *g, const struct tpending *pend,
-                      int tx, int ty, double x, double y, int r,
-                      double *depth)
+                      int tx, int ty, double x, double y, int r, double *depth)
 {
     int32_t cx = (int32_t)floor(x / r), cy = (int32_t)floor(y / r);
     int ddx, ddy, best = -1;
@@ -186,9 +193,6 @@ static int grid_rival(const struct tgrid *g, const struct tpending *pend,
                     continue;
                 if (q->tx == tx && q->ty == ty)
                     continue;
-                if (q->tx < tx - 1 || q->tx > tx + 1 || q->ty < ty - 1 ||
-                    q->ty > ty + 1)
-                    continue;
                 if (dx * dx + dy * dy > r2)
                     continue;
                 if (best < 0 || q->depth > *depth ||
@@ -206,16 +210,19 @@ void tiles_run(const struct tiles_plan *p, const struct tiles_opts *o,
 {
     struct tiles_opts def = {0};
     struct tpending *pend = NULL;
-    struct tgrid g;
+    struct tgrid g = {0}; /* Zeroed so the conditional grid_init() below
+                           * is provably the only writer GCC sees. */
     int r, dedup, i, t, np = 0, pcap = 0;
 
     if (!o)
         o = &def;
     r = o->dedup_radius;
     if (r == 0)
-        r = p->overlap / 8 < 2 ? 2 : p->overlap / 8;
-    if (r < 0 || p->overlap == 0)
-        r = 0; /* Nothing shared to merge in: keep every match. */
+        /* The default: off when no overlap is asked for, the radius
+         * max(2, overlap / 8) otherwise. */
+        r = p->overlap == 0 ? 0 : p->overlap / 8 < 2 ? 2 : p->overlap / 8;
+    else if (r < 0)
+        r = 0; /* Keep every match. */
     dedup = r > 0;
     if (dedup)
         grid_init(&g, r);
@@ -263,7 +270,9 @@ void tiles_run(const struct tiles_plan *p, const struct tiles_opts *o,
                         pend[rival].alive = 0;
                     grid_put(&g, np, X, Y);
                 }
-                /* Else the rival is deeper: this match is the duplicate. */
+                else
+                    /* The rival is deeper: this match is the duplicate. */
+                    pend[np].alive = 0;
             }
             np++;
         }

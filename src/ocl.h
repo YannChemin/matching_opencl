@@ -24,8 +24,11 @@
  *         buffers, ordinary transfers.
  * - egpu: GPU behind a slow link (Thunderbolt, PoCL-Remote): device
  *         buffers, transfers of at least 64 KiB through a pinned
- *         staging buffer; tiles are streamed double-buffered by the
- *         caller (src/tiles.c). */
+ *         staging buffer, which the tile loop (src/tiles.c) feeds one
+ *         tile at a time. (Double-buffering those transfers would
+ *         need an out-of-order queue and an eGPU to time them on; a
+ *         tile's image is milliseconds against seconds of matching,
+ *         so the staging stays synchronous — see doc/p4.md.) */
 enum ocl_arch { OCL_ARCH_CPU, OCL_ARCH_IGPU, OCL_ARCH_DGPU, OCL_ARCH_EGPU };
 
 /* Options of ocl_init; NULL fields take the defaults. */

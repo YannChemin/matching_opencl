@@ -52,7 +52,15 @@ Work in progress; TODO.md is the authoritative work plan.
   local-memory-free CPU GEMM kernels, and `MATCHCL_PROFILE_KERNELS=1`
   per-kernel timing with GB/s and GFLOP/s (`tests/ops_bench.c` on the
   real matcher shapes); see `doc/p3.md`.
-- P4..P12 to come — sampling and tiling, the full C API, CLI, Python
+- **P4** done — dense sampling & tiling: `src/sample.c` turns a dense
+  field into matches the way RoMa's `RegressionMatcher.sample` does
+  (certainty saturation, two weighted draws without replacement, a KDE
+  that spreads the sample and suppresses the isolated), seeded so a
+  sample repeats; `src/tiles.c` is the addon's region tiling without
+  GRASS (same counts, rectangles and last-tile shift), matches in
+  whole-region pixels, the overlap duplicates merged (the deeper match
+  inside its tile wins); see `doc/p4.md`.
+- P5..P12 to come — robust estimation, the full C API, CLI, Python
   module, packaging, geovision integration.
 
 ## Build
@@ -67,6 +75,9 @@ needed at run time:
     ./build/robust_check && python3 tests/robust_compare.py
     ./build/weights_check
     venv_ref/bin/python tests/pth_make.py <dir> && ./build/pth_check <dir>
+    ./build/tiles_check && ./build/sample_check
+    ./build/sample_check --dump-kde <in> <out> &&
+        python3 tests/sample_compare.py <in> <out>
 
 `ops_check` takes `[device [platform [profile [precision]]]]` (P3);
 `MATCHCL_PROFILE_KERNELS=1 ./build/ops_bench` benchmarks the kernel

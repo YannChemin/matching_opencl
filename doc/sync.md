@@ -189,3 +189,43 @@ the half-precision program and the CPU GEMMs.
 
 Results, test matrix and the benchmarks (mains power, `upower`
 logged): `doc/p3.md`.
+
+## P4: dense sampling & tiling (2026-12-21)
+
+Nothing copied out this time: `src/tiles.c` implements the addon's
+region-tiling formulas read from `main.c` (never copied, Section 2),
+and `src/sample.c` follows RoMa's Python (`RegressionMatcher.sample`,
+verified against `~/dev/RoMa`), not the addon's C. The addon keeps its
+own tiling loop and its `matcher_roma.c` block-max-certainty sampler;
+`sample.c` coexists as the RoMa-faithful sampler for the P12 geovision
+path. New library code:
+
+- `src/tiles.c/.h`: `tiles_plan_init` / `tiles_rect` / `tiles_run` --
+  the addon's counts and rectangles (main.c:570-575, :705-706,
+  :776-830, including the last tile's shift back to the region's edge
+  at main.c:783-788 -- a first draft shrank the last tile instead,
+  caught by the golden cross-check), whole-region match coordinates,
+  and the deduplication of the overlap duplicates (any tile pair within
+  the radius, the deeper match inside its tile wins, ties to the
+  earlier tile). Carry into the addon at P11 if its loop ever wants the
+  dedup (the addon keeps the duplicates today).
+- `src/sample.c/.h`: `mc_sample` / `mc_sample_kde` / `sample_opts_init`
+  -- RoMa's `threshold_balanced` sampling (saturation at 0.05, 4 x num
+  certainty-weighted draw, KDE `p = 1/(density+1)` with the `density <
+  10` isolation rule at 1e-7, final draw), A-Res draws without
+  replacement from a splitmix64 stream, fixed seed. Deviations from
+  RoMa (normalisation, `kde_down=8`, sorted output, all-zero warning,
+  reseeding) documented in `doc/p4.md`.
+- `src/ocl.h`: the P3 comment promising tile double-buffering "with
+  tiles.c in P4" corrected -- deferred, with the analysis in
+  `doc/p4.md`.
+- `CMakeLists.txt`: the two sources in `matchcl_obj`, the two check
+  executables.
+
+New checks: `tests/tiles_check.c` (the addon's counts over a geometry
+sweep, coverage, the golden expeSiteAlpha 4 tiles and their shifted
+rectangles, the dedup lattice, the shift over two tiles) and
+`tests/sample_check.c` (determinism, counts, `min_cert`, NaN, weighted
+and balanced distributions, the isolated match) with
+`tests/sample_compare.py` (the KDE against the numpy formula in
+float64). All pass; the test matrix is in `doc/p4.md`.

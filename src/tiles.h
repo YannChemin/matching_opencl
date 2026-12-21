@@ -28,18 +28,21 @@ void tiles_plan_init(struct tiles_plan *p, int img_w, int img_h, int tile,
                      int overlap, int multiple);
 
 /* The rectangle of tile i (row-major, i = ty * ntx + tx) in region
- * cells: its top-left corner and its size, clamped to the region at the
- * last tile of a row or column. */
+ * cells: its top-left corner and its size. The last tile of a row or
+ * column ends on the region's edge: its origin shifts back so the tile
+ * keeps its full size (the addon's rule, main.c); a region no longer
+ * than one tile is its own single tile. */
 void tiles_rect(const struct tiles_plan *p, int i, int *x0, int *y0, int *w,
                 int *h);
 
 struct tiles_opts {
-    /* The radius, in cells, within which two matches of neighbouring
-     * tiles (side by side, above and below, or diagonal) are taken to
-     * be the same scene point and merged into the one deeper inside its
-     * tile; 0 is the default (max(2, overlap / 8)), a negative value
-     * keeps every match. Deduplication needs overlapping tiles: with
-     * overlap = 0 it never applies. */
+    /* The radius, in cells, within which two matches of different
+     * tiles are taken to be the same scene point and merged into the
+     * one deeper inside its tile. 0 is the default: max(2, overlap /
+     * 8), and off when overlap = 0 (nothing asked to merge); a
+     * negative value keeps every match; an explicit positive radius
+     * applies even when overlap = 0, since the last tile shifts back
+     * to the region's edge and can still overlap its neighbour. */
     int dedup_radius;
 };
 
