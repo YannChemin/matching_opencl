@@ -63,6 +63,21 @@ def test_context_info(ctx):
     assert isinstance(ctx.profile_reason, str)
 
 
+def test_platform_option_matches_vendor():
+    """The platform option matches a platform's name or its vendor,
+    case-insensitively. The documented example "PoCL" is the vendor
+    case: the PoCL platform names itself "Portable Computing
+    Language", so name-only matching never resolved it (P8)."""
+    if not any("portable" in plat.lower()
+               for _, plat, _ in matchcl.list_devices()):
+        pytest.skip("no PoCL platform on this machine")
+    c = matchcl.Context(platform="pocL", device="cpu", metamonitor=False)
+    try:
+        assert "portable" in c.platform_name.lower()
+    finally:
+        c.close()
+
+
 def test_matcher_info(matcher):
     name, dense, has_sd, cycle, multiple = matcher.info
     assert name == "disk"

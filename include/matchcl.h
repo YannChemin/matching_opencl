@@ -299,8 +299,9 @@ struct matchcl_ctx_options {
     /* "auto" (GPUs first, then any device), "gpu" or "cpu" (NULL:
      * "auto"). Also read from $MATCHCL_DEVICE when NULL. */
     const char *device;
-    /* Case-insensitive substring of the platform name, to stay on one
-     * OpenCL platform ("rusticl", "PoCL"); NULL: any platform. */
+    /* Case-insensitive substring of the platform name or vendor, to
+     * stay on one OpenCL platform ("Intel", "PoCL", "rusticl"); NULL:
+     * any platform. */
     const char *platform;
     enum matchcl_profile profile;
     enum matchcl_precision precision;

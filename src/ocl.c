@@ -101,6 +101,16 @@ static int contains_nocase(const char *hay, const char *needle)
     return n == 0;
 }
 
+/* A --platform string is a case-insensitive substring of a platform's
+ * name or of its vendor. The vendor side is what makes the documented
+ * "PoCL" example work: the PoCL runtime names itself "Portable
+ * Computing Language", but its vendor is "The pocl project". */
+static int platform_matches(const char *name, const char *vendor,
+                            const char *opt)
+{
+    return contains_nocase(name, opt) || contains_nocase(vendor, opt);
+}
+
 int ocl_parse_profile(const char *name)
 {
     static const struct {
@@ -148,7 +158,7 @@ static int list_devices(cl_device_type type, const char *platform_opt,
     cl_platform_id platforms[16];
     cl_device_id devices[8];
     cl_uint np, nd, p, d;
-    char pname[256];
+    char pname[256], pvendor[256];
     int k;
 
     if (clGetPlatformIDs(16, platforms, &np) != CL_SUCCESS)
@@ -156,7 +166,10 @@ static int list_devices(cl_device_type type, const char *platform_opt,
     for (p = 0; p < np; p++) {
         clGetPlatformInfo(platforms[p], CL_PLATFORM_NAME, sizeof(pname), pname,
                           NULL);
-        if (platform_opt && !contains_nocase(pname, platform_opt))
+        clGetPlatformInfo(platforms[p], CL_PLATFORM_VENDOR,
+                          sizeof(pvendor), pvendor, NULL);
+        if (platform_opt &&
+            !platform_matches(pname, pvendor, platform_opt))
             continue;
         if (clGetDeviceIDs(platforms[p], type, 8, devices, &nd) != CL_SUCCESS)
             continue;
