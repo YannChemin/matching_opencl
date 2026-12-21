@@ -1,0 +1,37 @@
+libmatchcl keeps the notices of the upstream projects whose code it
+translates or embeds. The library itself is Unlicense (see LICENSE).
+
+- RoMa -- src/roma.c translates the RoMa matcher (DINOv2 ViT-L/14
+  backbone, VGG19-BN encoder, Gaussian process, coordinate decoder):
+  MIT License, Copyright (c) 2023 Johan Edstedt,
+  https://github.com/Parskatt/RoMa. The DINOv2 backbone weights are
+  under the Meta DINOv2 licence agreement (weights only, never in a
+  package).
+- RoMa v2 refiners -- the refiner networks of matcher=roma_v2ref: MIT
+  License, Copyright (c) 2025 Johan Edstedt,
+  https://github.com/Parskatt/RoMaV2 and
+  https://github.com/yannchemin/romav2-refiners. RoMa v2's DINOv3
+  backbone is under the DINOv3 License Agreement and is not used here.
+- Efficient LoFTR -- src/eloftr.c translates EfficientLoFTR from the
+  parent of commit 07e9c14, the last Apache License 2.0 version
+  (https://github.com/zju3dv/EfficientLoFTR); the project moved to the
+  Project Registration License v1.0 on 2026-09-15.
+- LoFTR -- the coarse-fine matching scheme behind eloftr.c: Apache
+  License 2.0, https://github.com/zju3dv/LoFTR.
+- MatchAnything -- matcher=matchanything runs the Efficient LoFTR graph
+  with MatchAnything's weights (Hugging Face Space
+  LittleFrog/MatchAnything, Project Registration License): opt-in,
+  never downloaded (TODO.md Section 7).
+- DISK -- src/disk.c translates DISK: Apache License 2.0,
+  https://github.com/cvlab-epfl/disk.
+- AdaLAM -- the match filter of matcher=disk follows kornia's AdaLAM:
+  Apache License 2.0, https://github.com/kornia/kornia.
+- MAGSAC++ and Graph-Cut RANSAC -- src/robust.c: new BSD license,
+  https://github.com/danini/magsac and
+  https://github.com/danini/graph-cut-ransac. Their bundled
+  GCoptimization/maxflow is research-only, so src/maxflow.c is written
+  from the Boykov-Kolmogorov paper instead.
+- SuperANSAC -- the SuperANSAC variant of the robust estimators: MIT
+  License, Copyright (c) 2024 Daniel Barath,
+  https://github.com/danini/superansac, with the same bundled
+  graph-cut caveat as above.

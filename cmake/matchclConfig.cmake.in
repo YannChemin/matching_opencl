@@ -1,0 +1,6 @@
+# CMake package configuration for libmatchcl: find_package(matchcl) gives
+# the imported target matchcl::matchcl.
+# SPDX-License-Identifier: Unlicense
+@PACKAGE_INIT@
+include("${CMAKE_CURRENT_LIST_DIR}/matchclTargets.cmake")
+check_required_components(matchcl)

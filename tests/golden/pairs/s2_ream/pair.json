@@ -1,0 +1,52 @@
+{
+ "name": "s2_ream",
+ "kind": "same-sensor, two dates (Sentinel-2 MSI, UTM 48N)",
+ "query": "query.tif",
+ "reference": "reference.tif",
+ "query_size": [
+  330,
+  360
+ ],
+ "reference_size": [
+  330,
+  360
+ ],
+ "resolution_m": 10.0,
+ "crs": "EPSG:32648",
+ "grid": "both dates share it (346800..350100 E, 1160900..1164500 N)",
+ "dates": {
+  "query": "20170213",
+  "reference": "20230314"
+ },
+ "cloud_share": {
+  "query": 0.0003,
+  "reference": 0.0013
+ },
+ "sources": {
+  "s2_20170213_B04.tif": {
+   "path": "/home/yann/RSDATA/REAM_Naval_Base/sentinel2/2017-02-13/s2_20170213_B04.tif",
+   "sha256": "3bfc31b2e10708ae0d73860c6658c9c7431d0bb49de26344734917e228b4ae5c"
+  },
+  "s2_20170213_B03.tif": {
+   "path": "/home/yann/RSDATA/REAM_Naval_Base/sentinel2/2017-02-13/s2_20170213_B03.tif",
+   "sha256": "3bf06ff97816af4c120f57a0b58c4ad1e69221fe2444c45321527d09e16bbcfc"
+  },
+  "s2_20170213_B02.tif": {
+   "path": "/home/yann/RSDATA/REAM_Naval_Base/sentinel2/2017-02-13/s2_20170213_B02.tif",
+   "sha256": "f8574ccd51d250095e4fe0b6f12f52efa33e5f152573d9004976c6964514c172"
+  },
+  "s2_20230314_B04.tif": {
+   "path": "/home/yann/RSDATA/REAM_Naval_Base/sentinel2/2023-03-14/s2_20230314_B04.tif",
+   "sha256": "f35f1283b5b9a48ccc677867fddf92e0844b89f14c7b9d930cf2b05b1d9fbcfb"
+  },
+  "s2_20230314_B03.tif": {
+   "path": "/home/yann/RSDATA/REAM_Naval_Base/sentinel2/2023-03-14/s2_20230314_B03.tif",
+   "sha256": "8f7dc43bddbfdedeee6e503c57df082312b7339dd3f7ed160b29cdfb0340391c"
+  },
+  "s2_20230314_B02.tif": {
+   "path": "/home/yann/RSDATA/REAM_Naval_Base/sentinel2/2023-03-14/s2_20230314_B02.tif",
+   "sha256": "67b795badf94fbc7e786fb7d2ede10c769dbaed8b0d9913444efb40c46d09593"
+  }
+ },
+ "built": "2026-12-20T10:05:07+00:00"
+}

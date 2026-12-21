@@ -1,0 +1,56 @@
+{
+ "pair": "s2_ream",
+ "matcher": "roma",
+ "module": "i.coregistration.opencl",
+ "module_sha256": "ad4654f272ed90d52618db32edd2ea4cbf408fcabe98b104debc80c17c42f1d7",
+ "options": [
+  "group=img",
+  "reference=r",
+  "points=gcp",
+  "-n",
+  "-o",
+  "--overwrite",
+  "--verbose",
+  "matcher=roma",
+  "dense=dense_m"
+ ],
+ "wall_s": 19.36,
+ "region": {
+  "rows": 360,
+  "cols": 330,
+  "nsres": 10.0,
+  "ewres": 10.0,
+  "n": 1164500.0,
+  "s": 1160900.0,
+  "e": 350100.0,
+  "w": 346800.0
+ },
+ "n_points": 725,
+ "n_inliers": 725,
+ "upower": [
+  "Device: /org/freedesktop/UPower/devices/battery_BAT1",
+  "state:               fully-charged",
+  "Device: /org/freedesktop/UPower/devices/line_power_ACAD",
+  "online:              yes",
+  "Device: /org/freedesktop/UPower/devices/line_power_ucsi_source_psy_USBC000o001",
+  "online:              no",
+  "Device: /org/freedesktop/UPower/devices/line_power_ucsi_source_psy_USBC000o002",
+  "online:              yes",
+  "Device: /org/freedesktop/UPower/devices/DisplayDevice",
+  "state:               fully-charged"
+ ],
+ "inputs": {
+  "query": {
+   "path": "/home/yann/dev/matching_opencl/tests/golden/pairs/s2_ream/query.tif",
+   "sha256": "88db9ca0e427aed99b7bbba1ea4ad62828db4e6b657326e0ceb5f17ebe1c9875"
+  },
+  "reference": {
+   "path": "/home/yann/dev/matching_opencl/tests/golden/pairs/s2_ream/reference.tif",
+   "sha256": "e070847dda76c1cbc8b951a34f377767b418bf29a1edec5e835d742a9b43f424"
+  }
+ },
+ "ran": "2026-12-20T10:14:03+00:00",
+ "device_s": 16.6,
+ "match_s": 0.0,
+ "tiles": 1
+}

@@ -1,0 +1,134 @@
+# Addon sync
+
+TODO risk 2: until P11, fixes in the addon (`~/dev/i.coregistration.opencl`)
+and in the library must be carried both ways. This file records the addon
+commit each file taken from the addon was at, and any local change made
+when copying it out. The addon tree is never edited before P11.
+
+| addon commit | date | note |
+|---|---|---|
+| `3832275dc69891318b65cec92d07de70d3e07d36` | 2026-10-15 | state at P0 (2026-12-20): only CLAUDE.md and TODO.md modified in the working tree; installed binary `/usr/local/grass86/bin/i.coregistration.opencl` built 2026-12-02 from this state |
+
+## Files taken out so far
+
+| addon file | copied to | change |
+|---|---|---|
+| `tests/eval/eval_synthetic.py` | `tests/pairs/eval_synthetic.py` | `r.external` without `flags="o"` (not a parameter of the GRASS 8.6.0dev here; the addon version would fail the same way); added `--save-dense`: after each scenario, `r.out.gdal` the scenario's dense rasters (`dense_<scenario>_{dx,dy,certainty[,sd]}`, `-c` to skip the colour table) into the output directory, so the golden keeps the dense fields, not only their scores; `--save-dense` implies `--dense` |
+| `tests/reference_compare.py` | `tests/ref/reference_compare.py` | added the `REF_GOLDEN_DIR` switch: with it set, the reference-side arrays (kornia's heatmaps, dense descriptors, keypoints, AdaLAM matches and distances) are saved as `.npy` goldens (P0.2); the comparison itself is unchanged |
+| `tests/reference_compare_eloftr.py` | `tests/ref/reference_compare_eloftr.py` | same `REF_GOLDEN_DIR` switch, saving the backbone, coarse and fine features, the coarse matches with their confidences and the fine matches; this one copy serves `matcher=eloftr` and `matcher=matchanything` (its weights folder is an argument) |
+| `tests/reference_compare_roma.py` | `tests/ref/reference_compare_roma.py` | same `REF_GOLDEN_DIR` switch, saving the DINOv2 and GP outputs, the coarse and refined flows and confidences, and the final flow and certainty; also serves `matcher=matchanything_roma` via its `--weights` (licence, TODO Section 7) |
+| `tests/reference_compare_roma2.py` | `tests/ref/reference_compare_roma2.py` | same `REF_GOLDEN_DIR` switch, saving the refiners' flows and confidences at each scale and the final flow and certainty |
+
+## P1: library extraction (2026-12-20)
+
+The Section 2 files of the TODO, copied from the addon commit above into
+`src/`, `src/kernels/` and `tests/`. Conversion applied to every copied C
+file:
+
+- `#include <grass/gis.h>` and `#include <grass/glocale.h>` dropped,
+  `#include "log.h"` added where needed.
+- `G_fatal_error` → `mc_fatal`, `G_warning` → `mc_warning`, `G_message` →
+  `mc_message`, `G_verbose_message` → `mc_verbose`, `G_debug` → `mc_debug`,
+  `G_malloc`/`G_calloc`/`G_realloc`/`G_free` → `mc_malloc`/`mc_calloc`/
+  `mc_realloc`/`mc_free`, `G_store` → `mc_strdup`, `G_asprintf` →
+  `mc_asprintf`. `src/log.c` implements them (after `sam3_opencl`'s
+  `compat.c`): a fatal error unwinds to the API frame and returns a
+  `MATCHCL_E*` code with the message; the library never calls `exit()`.
+- `G_percent` → the progress callback: `src/progress.c` keeps the addon's
+  plan-and-estimate logic (state now `_Thread_local`) and reports through
+  `progress_raw()` to the context's `matchcl_progress_fn`; `src/download.c`
+  reports its transfer the same way.
+- `_()` kept as an identity macro in `src/log.h` (for a future gettext
+  catalogue).
+- Header guards `I_COREGISTRATION_OPENCL_*_H` → `MATCHCL_*_H`; file header
+  `MODULE:` → `libmatchcl`; the maths is unchanged.
+- Environment: `I_COREGISTRATION_OPENCL_PROFILE` → `MATCHCL_PROFILE_KERNELS`
+  (`src/ocl.c`, comments in `src/ocl.h` and `src/ops.h`);
+  `I_COREGISTRATION_OPENCL_DUMP` → `MATCHCL_DUMP` (comment in
+  `src/matcher.h`).
+- The four `.cl` kernels are byte-identical copies in `src/kernels/`,
+  embedded at build time by `cmake/embed_kernels.cmake` (the addon's
+  generated `*_cl.h` stay build products).
+
+Per-file changes beyond the common conversion:
+
+| addon file | copied to | change |
+|---|---|---|
+| `ocl_backend.c/.h` | `src/ocl.c`, `src/ocl.h` | the kernel includes moved above `kernel_sources[]` and name the arrays CMake generates (the addon's Makefile embedded bare string literals into the initializer); `getenv` renamed |
+| `ops.c/.h`, `ops.cl` | `src/ops.c`, `src/ops.h`, `src/kernels/ops.cl` | maths unchanged |
+| `pth_loader.c/.h` | `src/pth.c`, `src/pth.h` | 112 `G_*` calls converted; the safetensors reader stays in the same file (split into `src/safetensors.c` in P2 if wanted) |
+| `download.c/.h` | `src/download.c`, `src/download.h` | progress via `progress_raw()`; the curl `USERAGENT` is left at `i.coregistration.opencl` until P2 settles the fetch identity |
+| `progress.c/.h` | `src/progress.c`, `src/progress.h` | added `stage_name[]`, `progress_reset()` and `progress_raw()` (after `sam3_opencl`); `progress_seconds()` kept |
+| `roma.c/.h`, `roma_kernels.cl` | `src/roma.c`, `src/roma.h`, `src/kernels/roma_kernels.cl` | maths unchanged |
+| `eloftr.c/.h`, `eloftr_kernels.cl` | `src/eloftr.c`, `src/eloftr.h`, `src/kernels/eloftr_kernels.cl` | maths unchanged |
+| `disk.c/.h`, `disk_kernels.cl` | `src/disk.c`, `src/disk.h`, `src/kernels/disk_kernels.cl` | maths unchanged |
+| `adalam.c/.h` | `src/adalam.c`, `src/adalam.h` | host code, unchanged |
+| `matcher.c/.h`, `matcher_{roma,eloftr,disk}.c/.h` | `src/matcher*.c/.h` | `struct matcher_tile` is already plain `(3, H, W)` float planes plus validity masks (no `Cell_head`); unchanged |
+| `models.c/.h`, `robust.c/.h`, `maxflow.c/.h` | `src/models.c`, `src/robust.c`, `src/maxflow.c` | pure C already, unchanged |
+| `tests/ops_check.c` | `tests/ops_check.c` | plain libc (`malloc`/`free`, `fprintf` + `exit`), `GPATH_MAX` → `PATH_MAX`, no `G_no_gisinit()`; prints the chosen device |
+| `tests/robust_check.c` | `tests/robust_check.c` | same treatment |
+| `tests/ops_compare.py` | `tests/ops_compare.py` | docstring only (CMake build) |
+| `tests/robust_compare.py` | `tests/robust_compare.py` | looks for `build/robust_check` |
+
+Not copied (they stay in the addon, TODO Section 2): `estimate.c/.h`,
+`image.c/.h`, `gcp.c/.h`, `dense.c/.h`, `main.c`.
+
+Extraction checks: `ldd libmatchcl.so.0` shows no `libgrass_*`; `nm -D`
+exports only `matchcl_version` and `matchcl_abi_version`; the embedded
+kernel strings are byte-identical to the addon's generated ones;
+`ops_check` + `ops_compare.py` pass on the Iris Xe (41 cases, torch
+float64 oracle, numpy comparison); `robust_check` and `robust_compare.py`
+pass (0 failures).
+
+## P2: weights (2026-12-20)
+
+Nothing copied out this time: the weight wiring lived in the addon's
+`main.c` (never copied, Section 2), and `src/pth.c` already reads all
+four checkpoint formats. New library code:
+
+- `src/weights.c/.h`: the manifest of every matcher's weight files --
+  URLs, sizes and folders from the addon's `main.c`, sha256 digests of
+  the published files (the `SHA256SUMS` of `~/models/roma` and
+  `~/models/romav2`, confirmed against them; computed on the eloftr,
+  matchanything and disk files), the Section 4 lookup
+  (`$MATCHCL_MODELS/<dir>`, then the addon's variable, then
+  `$HOME/models/<dir>`, first existing file wins, a fetch uses the
+  first candidate), and the fetch loop (opt-in files never downloaded;
+  `MATCHCL_OFFLINE=1` or `offline=1` gives `MATCHCL_EOFFLINE`; the
+  opt-in matcher's missing weights give `MATCHCL_EOPTIN` with the
+  manual's licence note). The disk manifest covers `depth-save.pth`,
+  the addon's default `model=`; the `epipolar` variant comes with the
+  API that exposes the choice.
+- `src/sha256.c/.h`: SHA-256 (FIPS 180-4), self-contained, no crypto
+  dependency; the known answers pass, including a million 'a' fed in
+  chunks.
+- `src/mm.c/.h`: MetaMonitor slot writer
+  (https://github.com/YannChemin/MetaMonitor), ported from the
+  sam3_opencl CLI's slot code (atomic JSON replace, spool from
+  `METAMONITOR_SPOOL` or `XDG_RUNTIME_DIR`, one write per second).
+  `src/download.c` reports each download to a slot named
+  `matchcl-download-<file>` (running/failed/done).
+- `src/download.c/.h`: a sha256 argument (a mismatch removes the file
+  and is fatal); the curl `USERAGENT` is now `libmatchcl` (P1 had kept
+  the addon's until P2 settled it); the size-mismatch path now closes
+  the lock file descriptor before unwinding (it leaked on the library
+  path, harmless in the addon's single-shot command).
+- `include/matchcl.h` + `src/api.c`: `enum matchcl_matcher` (the six
+  names, `matchanything_roma` marked opt-in), `matchcl_matcher_name()`
+  / `matchcl_matcher_parse()`, `matchcl_weights_count()` /
+  `matchcl_weights_status()` / `matchcl_weights_fetch()`, and
+  `MATCHCL_EOPTIN`. The weights calls need no context and report on
+  stderr (and MetaMonitor) until P6 gives every call a context.
+
+New checks: `tests/weights_check.c` (sha256 known answers, name and
+count round-trips, the lookup order in a temporary HOME, opt-in
+handling, the offline fetch codes; no network) and `tests/pth_check.c`
+with `tests/pth_make.py` (the four formats from fixtures with tensors
+of known values, including a strided view's offset and strides, and a
+Lightning `.ckpt` whose prefix strips; the legacy format had never been
+exercised before). Verified beyond the unit checks with a real fetch:
+`depth-save.pth` (4.3 MiB) downloaded from the addon's URL into an
+empty `$MATCHCL_MODELS`, size printed before starting, the MetaMonitor
+slot written, the sha256 matching; a truncated `.part` resumed and
+still verified; a corrupt `.part` was rejected (`MATCHCL_EIO`) and
+removed.

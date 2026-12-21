@@ -1,0 +1,550 @@
+# matching_opencl: TODO
+
+A standalone image-matching library, `libmatchcl`, on OpenCL: the learned
+matchers of `i.coregistration.opencl` (RoMa, RoMa with RoMa v2's refiners,
+Efficient LoFTR, MatchAnything, DISK + AdaLAM) and its robust estimators,
+moved out of that GRASS addon into a library with a C header, a Python
+module and a thin command. No PyTorch, CUDA or Python at run time. This is
+geovision TODO item 15.
+
+Unlike `earthdial_opencl` and `hypersigma_opencl`, this is mostly an
+**extraction**, not a new port: the networks already run in C + OpenCL in
+`~/dev/i.coregistration.opencl` and are validated there against PyTorch.
+The work is to cut them free of GRASS, give them a library API, add the
+device profiles that the addon still lacks, and package them.
+
+The work plan is in Section 5. Each phase ends with its tests passing:
+against the PyTorch reference dumps, and against the matches the addon
+gives today on the same tiles. Do not commit or push: the user commits.
+
+Contents:
+
+0. Scope
+1. Sources & local files
+2. What moves, what stays
+3. Budget on the target machine
+4. Conventions for this repository
+5. Work plan
+6. Validation tolerances
+7. Open questions & risks
+8. Effort, *estimate*
+
+## 0. Scope
+
+Matchers, named as the addon's `matcher=` option names them:
+
+| Matcher | Kind | Network | Weights |
+|---|---|---|---|
+| `roma_v2ref` (default) | dense | RoMa (DINOv2 ViT-L/14 + VGG19-BN, Gaussian process, coordinate decoder) down to 1/8, then RoMa v2's refiners (no DINOv3) | `roma_outdoor.pth`, `dinov2_vitl14_pretrain.pth`, `romav2_refiners.pt` |
+| `roma` | dense | RoMa outdoor with its own refiners | `roma_outdoor.pth`, `dinov2_vitl14_pretrain.pth` |
+| `eloftr` | semi-dense | Efficient LoFTR (aggregated attention, coarse + fine matching) | `model.safetensors` (zju-community/efficientloftr) |
+| `matchanything` | semi-dense, cross-modal | Efficient LoFTR graph with MatchAnything's weights | `model.safetensors` (zju-community/matchanything_eloftr) |
+| `disk` | sparse | DISK keypoints + descriptors, matched and filtered by AdaLAM | `depth-save.pth` (or `epipolar-save.pth`) |
+| `matchanything_roma` (opt-in) | dense, cross-modal | RoMa graph with MatchAnything's weights | `matchanything_roma.ckpt`, never downloaded (licence, Section 7) |
+
+Products, for two images A (to register) and B (reference):
+
+- **matches**: a list of (xA, yA, xB, yB, cost, sd, cycle), as the
+  addon's `struct match`: cost lower is better (1 - certainty, or AdaLAM's
+  inverse confidence), `sd` the predicted standard deviation of the B
+  position (RoMa v2 refiners only), `cycle` the forward-backward
+  distance (dense matchers, on request);
+- **dense field** (dense matchers): per pixel of A, the shift to B
+  (dx, dy), its certainty, and `sd` when the matcher predicts it;
+- **sampling** of the dense field into matches: by certainty, balanced
+  over the image (as RoMa's `sample`), with a count and a threshold;
+- **robust estimation** on matches: similarity, affine, homography,
+  polynomial 2 and 3, by RANSAC, MAGSAC++, Graph-Cut RANSAC and their
+  combination (the addon's `models.c`, `robust.c`, `maxflow.c`), with
+  inliers, residuals, leave-one-out residuals and a plausibility test
+  (the Jacobian check `model_plausible`);
+- **large images**: tiling with overlap, as the addon tiles a region,
+  with matches returned in whole-image pixel coordinates.
+
+Out of scope: training; GRASS input/output (that stays in the addon);
+writing control points or rectifying (the addon and geovision do that).
+
+Deliverables:
+
+- **library first**, as yolocl and sam3cl: shared library
+  `libmatchcl.so.0` holding all the work, with a public C header
+  `include/matchcl.h` (`libmatchcl-dev`, pkg-config `matchcl`, CMake
+  config `matchcl::matchcl`), so C programs link it and Python calls its
+  functions directly; the command and the Python module are thin layers
+  over it (P6);
+- command `matchcl` (`matchcl match`, `matchcl dense`, `matchcl estimate`,
+  `matchcl info`, `matchcl fetch`, `matchcl selftest`) with JSON output on
+  request;
+- Python module `matchcl` (package `python3-matchcl`): ctypes over
+  `libmatchcl.so.0`, numpy arrays in and out, no PyTorch, usable by any
+  Python program (geovision is one client);
+- Debian packaging: `libmatchcl0`, `libmatchcl-dev`, `matchcl`,
+  `python3-matchcl`;
+- weights read from `$HOME/models/<matcher>/` (already there for all six,
+  Section 1), downloaded on the first run when missing, except the opt-in
+  one.
+
+**Independence from geovision.** `matchcl` is a standalone tool with its
+own package, installed separately and *before* geovision can use it.
+Installing it (package, OpenCL driver, first-run weight fetch) is the
+responsibility of the user who installs it. geovision never builds,
+installs or downloads anything for `matchcl`: it only detects it
+(`matchcl info --json` on `PATH`, or `import matchcl` from
+`python3-matchcl`) and calls it through the Python module. So `matchcl`
+must be complete on its own: its own docs, `matchcl selftest`, a stable
+CLI/JSON and C API (versioned, `matchcl --version`), and no import of or
+path into geovision.
+
+**Independence from GRASS.** The library links neither `libgrass_*` nor
+GDAL (P2). The command reads images through GDAL (an optional build
+dependency of the command only). `i.coregistration.opencl` becomes a
+client of the library (P11).
+
+## 1. Sources & local files
+
+| What | Where | Notes |
+|---|---|---|
+| Addon (source of the extraction) | `~/dev/i.coregistration.opencl` | git, last commits "update"; **uncommitted `CLAUDE.md` and `TODO.md` there belong to its own work**: copy files out, never edit that tree before P11 |
+| Its manual, plan, open items | `i.coregistration.opencl.md`, `PLAN.md`, `TODO.md` | `TODO.md` "Adapt the OpenCL code to the device it runs on" is still open: do it here (P3) |
+| Its reference tests | `tests/reference_compare*.py`, `tests/ops_compare.py`, `tests/robust_compare.py`, `tests/ops_check.c`, `tests/robust_check.c`, `venv_ref/` | PyTorch CPU references: reuse as the P0 harness |
+| Upstream sources | `~/dev/RoMa` (MIT), `~/dev/RoMaV2` (MIT), `~/dev/romav2-refiners` (MIT), `~/dev/EfficientLoFTR`, `~/dev/MatchAnything`, `~/dev/LoFTR` (Apache-2.0), `~/dev/RS_coreg_LoFTR`, `~/dev/disk` in `~/models/disk` | licences in Section 7 |
+| Weights (local) | `~/models/roma/{roma_outdoor.pth (445 MB), dinov2_vitl14_pretrain.pth (1.2 GB), SHA256SUMS}`; `~/models/romav2/{romav2_refiners.pt (20 MB), romav2.0.1.pt (1.1 GB, not needed), SHA256SUMS}`; `~/models/eloftr/model.safetensors (64 MB)`; `~/models/matchanything/{model.safetensors, matchanything_eloftr.ckpt, matchanything_roma.ckpt}`; `~/models/disk/depth-save.pth (4.4 MB)` | all present: no download needed to develop |
+| Download URLs | `i.coregistration.opencl/main.c` (`ROMA_URL`, `ROMAV2R_URL`, ...), `download.c` | keep the same URLs and checksums |
+| Current geovision client | `~/dev/MCP_geovision/src/geovision/match.py` | PyTorch RoMa on the CPU (`coarse_res 560`, `upsample_res 864`, `sample(num=5000)`), SIFT first; what P12 replaces |
+| GEMM / attention kernels | `~/dev/i.sam3.opencl` (`gemm_big`), `~/dev/yolo_opencl` (`cmake/embed_kernels.cmake`, `json.c`) | the Iris Xe tuning notes in `~/.claude/CLAUDE.md` apply |
+| Library and packaging models | `~/dev/yolo_opencl`, `~/dev/sam3_opencl` (0.2.0): header, ABI check, Python module, `debian/` | copy their shape |
+| Test pairs | `~/RSDATA` drone mosaics vs LiDAR HD / orthophoto (the C2RD pair geovision used: 5.7 m with a narrowed search), the addon's `tests/eval_synthetic.py` and `eval_basemaps.py` | real cross-sensor pairs, read locally |
+
+## 2. What moves, what stays
+
+From `i.coregistration.opencl` (about 9 700 lines of C, plus kernels):
+
+| File | Lines | Goes to | Changes |
+|---|---|---|---|
+| `ocl_backend.c/.h` | 337 | `src/ocl.c` | device query, profiles (P3), no GRASS messages |
+| `ops.c/.h`, `ops.cl` | 626 | `src/ops.c`, `src/kernels/ops.cl` | unchanged maths; errors returned |
+| `pth_loader.c/.h` | 1 403 | `src/pth.c` | 52 `G_*` calls become error returns; also reads safetensors |
+| `download.c/.h` | 186 | `src/download.c` | offline switch, `.part` resume, sha256 |
+| `progress.c/.h` | 167 | `src/progress.c` | progress callback; MetaMonitor as the default sink |
+| `roma.c/.h`, `roma_kernels.cl` | 1 521 | `src/roma.c` | unchanged maths |
+| `eloftr.c/.h`, `eloftr_kernels.cl` | 738 | `src/eloftr.c` | unchanged maths |
+| `disk.c/.h`, `disk_kernels.cl` | 304 | `src/disk.c` | unchanged maths |
+| `adalam.c/.h` | 617 | `src/adalam.c` | host code, unchanged |
+| `matcher.c/.h`, `matcher_{roma,eloftr,disk}.c` | 609 | `src/matcher*.c` | `struct matcher` kept as the internal interface; tile struct without GRASS cells |
+| `models.c/.h`, `robust.c/.h`, `maxflow.c/.h` | 1 311 | `src/models.c`, `src/robust.c`, `src/maxflow.c` | pure C already |
+| `estimate.c/.h` | 99 | stays in the addon | GRASS control points |
+| `image.c`, `gcp.c`, `dense.c`, `main.c` | 1 786 | **stay in the addon** | GRASS bands, POINTS file, dense rasters, parser |
+
+Every `G_fatal_error` (126 calls in the files that move), `G_warning`,
+`G_message`, `G_verbose_message`, `G_percent` and `G_malloc` in the moved
+files is replaced: fatal errors by negative `MATCHCL_E*` codes plus a
+message buffer, messages by the log callback, `G_percent` by the progress
+callback, allocation failures by `MATCHCL_ENOMEM`. No `exit()` in the
+library. `_()` translation macros are dropped (or mapped to gettext with
+the `matchcl` domain).
+
+## 3. Budget on the target machine
+
+Laptop i7-1165G7, Iris Xe (NEO 25.27, fp16), 15 GB RAM.
+
+| Item | Size |
+|---|---|
+| RoMa: DINOv2 ViT-L/14 (304 M) + VGG19-BN + decoder | about 1.6 GB fp32 on the device (0.8 GB fp16) |
+| RoMa v2 refiners | 20 MB |
+| Efficient LoFTR / MatchAnything ELoFTR | 64 MB |
+| DISK | 4.4 MB |
+| activations | set by the tile: RoMa coarse 560 px, upsample 864 px, as in the addon; size them from `CL_DEVICE_MAX_MEM_ALLOC_SIZE` |
+
+Record the addon's current timings per matcher on one tile (mains power,
+`upower` logged) as the P0 baseline; the library must not be slower
+(Section 6).
+
+## 4. Conventions for this repository
+
+Apply all of these, as in the user's other OpenCL projects:
+
+- **Language and build:** C11, CMake, `clang-format` (LLVM base, 4
+  spaces, Stroustrup braces), snake_case.
+- **Licence:** Unlicense `LICENSE`, and in each file a header with
+  `MODULE:`/`AUTHOR(S):`/`PURPOSE:`/`SPDX-License-Identifier: Unlicense`
+  (no `COPYRIGHT:` line). Keep the upstream notices the addon keeps
+  (RoMa, RoMa v2: MIT; DISK, LoFTR, kornia: Apache-2.0 with the changes
+  stated; MAGSAC, Graph-Cut RANSAC: BSD) in `NOTICE` and
+  `debian/copyright`.
+- **Kernels:** embedded at build time (yolo_opencl's
+  `cmake/embed_kernels.cmake`; the addon's generated `*_cl.h` headers are
+  build products, not sources).
+- **Device profiles:** `--profile auto|cpu|igpu|dgpu|egpu` (env
+  `MATCHCL_PROFILE`).
+  - Detect from `CL_DEVICE_TYPE`, `CL_DEVICE_HOST_UNIFIED_MEMORY`, memory
+    sizes, compute units, extensions.
+  - Log the chosen profile and the reason.
+  - A forced profile that cannot run fails loudly; never fall back
+    silently.
+- **Precision:** `--precision fp32|fp16` (weights and activations stored
+  fp16, arithmetic fp32), validated against fp32 (Section 6). Keep fp64 in
+  the host estimators.
+- **Bandwidth rules:**
+  - On an iGPU, map transfers but let the driver place buffers;
+    host-allocated buffers only on CPU devices.
+  - Fuse bias, GELU and the residual add into GEMM epilogues; LayerNorm
+    with the residual where possible; softmax inside attention.
+  - Weights resident on the device across tiles and across calls on one
+    matcher handle; tiles streamed double-buffered on eGPU/remote.
+- **CPU profile:** its own kernels (no local memory, vectorised along the
+  contiguous axis) or host `cblas_sgemm` on mapped buffers.
+- **Profiling:** `MATCHCL_PROFILE_KERNELS=1` prints per-kernel time,
+  bytes and FLOPs, i.e. GB/s and GFLOP/s (the addon's
+  `I_COREGISTRATION_OPENCL_PROFILE` becomes this). Time with `clFinish`
+  and wall clock. Record the `upower` state next to every timing;
+  benchmark on mains power only.
+- **Progress:** MetaMonitor slots `matchcl-<command>-<pid>` (stages: load,
+  tiles k/n, sample, estimate), atomic JSON with `pid`, best effort, as
+  the default progress sink that callers can turn off. Cite
+  https://github.com/YannChemin/MetaMonitor in every file that writes
+  slots.
+- **Weights:** looked up in `$MATCHCL_MODELS/<dir>`, then the addon's
+  variables (`ROMA_MODELS_DIR`, `ROMAV2_MODELS_DIR`, `ELOFTR_MODELS_DIR`,
+  `MATCHANYTHING_MODELS_DIR`, `DISK_MODELS_DIR`) so existing setups keep
+  working, then `$HOME/models/{roma,romav2,eloftr,matchanything,disk}`.
+- **Offline:** apart from the first-run weight fetch (`matchcl fetch`, or
+  the first command that needs a missing file), `matchcl` never touches
+  the network. `--no-download` / `MATCHCL_OFFLINE=1` make a missing file
+  a loud error. Input data comes from `$HOME/RSDATA` and `$HOME/GISDATA`.
+- **Git:** do not commit or push; the user commits.
+
+Layout:
+
+```
+matching_opencl/
+  CMakeLists.txt  LICENSE  NOTICE  README.md  TODO.md  matchcl.pc.in
+  cmake/embed_kernels.cmake  cmake/matchclConfig.cmake.in
+  include/matchcl.h              public C API
+  src/ocl.c                      device, profiles, program build, buffers, profiling
+  src/ops.c  src/kernels/ops.cl  generic tensor kernels
+  src/kernels/{roma,eloftr,disk}_kernels.cl
+  src/pth.c  src/safetensors.c   weight readers
+  src/download.c  src/progress.c  src/log.c
+  src/roma.c  src/eloftr.c  src/disk.c  src/adalam.c
+  src/matcher.c  src/matcher_{roma,eloftr,disk}.c
+  src/sample.c                   dense field -> matches (certainty, balanced)
+  src/tiles.c                    large images: tiling, overlap, merge
+  src/models.c  src/robust.c  src/maxflow.c
+  src/api.c                      public functions, handles, error codes
+  src/json.c
+  cli/matchcl.c                  thin command (GDAL for image input)
+  tests/reference/               PyTorch harness and golden dumps (test-only)
+  tests/test_*.c  tests/*_test.py
+  python/matchcl/__init__.py     ctypes binding: loads libmatchcl.so.0, numpy in/out
+  python/matchcl/_lib.py         prototypes, checked against matchcl_abi_version()
+  python/pyproject.toml  python/README.md  python/tests/matchcl_test.py
+  doc/matchcl.1  doc/libmatchcl.3
+  debian/
+```
+
+## 5. Work plan
+
+### P0: Baseline & reference harness (test-only)
+
+PyTorch is allowed in `tests/` only, never at run time.
+
+1. Build and run the addon as it is today on three tile pairs (a
+   same-sensor pair, the C2RD drone vs LiDAR HD pair, a synthetic warp
+   from `tests/eval_synthetic.py`), for each of the five default-licence
+   matchers. Save the matches (`struct match` fields), the dense fields
+   and the timings (`upower` state logged) as `tests/golden/addon_*`.
+   Run the addon only through `grass ... --exec`, in a `--tmp-mapset`,
+   never in the user's PERMANENT; leave no `.gislock`.
+2. Reuse the addon's PyTorch references (`tests/reference_compare*.py`,
+   `venv_ref/`) to write golden dumps of each network's intermediate
+   outputs on those tiles (`tests/golden/ref_*.npy`), so the library is
+   checked against both PyTorch and the addon.
+3. Write down in `doc/baseline.md` what geovision's `match.py` does with
+   RoMa (resolutions, `sample(num=5000)`, pixel conversion) so P12 can
+   reproduce it.
+
+### P1: Extraction
+
+1. Copy the files of Section 2 into the new layout (do not move or edit
+   anything in `~/dev/i.coregistration.opencl`). Keep their history notes
+   in comments where they explain a choice.
+2. Replace the GRASS calls (Section 2), and the GRASS types: tiles are
+   plain `(3, H, W)` float planes plus validity masks, with no `Cell_head`.
+3. Build the library alone (`ldd libmatchcl.so.0` shows no
+   `libgrass_*`), with `-fvisibility=hidden` and an export macro: only
+   `matchcl_*` symbols exported.
+4. Unit tests: `ops_check.c` and `robust_check.c` ported to the library;
+   every kernel against numpy.
+
+### P2: Weights
+
+1. One reader for `.pth` (torch zip + pickle subset, the addon's
+   `pth_loader.c`), legacy torch pickles, `.ckpt` and safetensors.
+2. Lookup order of Section 4; `matchcl_weights_status(matcher)` reports
+   present / missing / opt-in-missing per file.
+3. First-run download for the default-licence weights: the addon's URLs,
+   `.part` file, HTTP Range resume, size and sha256 checked (the
+   `SHA256SUMS` already in `~/models/roma` and `~/models/romav2`), then
+   rename; MetaMonitor slot `matchcl-download-<file>`; sizes printed
+   before starting. `matchanything_roma.ckpt` is never downloaded; its
+   absence gives the manual's licence note and where to put the file.
+
+### P3: Device profiles (the addon's open TODO)
+
+Implement the list of `i.coregistration.opencl/TODO.md` "Adapt the OpenCL
+code to the device it runs on" here: device query, profile derivation and
+option, `precision=`, iGPU mapping, eGPU double buffering, `cpu` kernels
+or host BLAS, kernel fusion where the profile of P0 shows memory-bound
+passes, the profiling switch. Check every kernel variant on the real
+shapes with `ocloc` and a benchmark before switching to it.
+
+### P4: Dense sampling & tiling
+
+1. `src/sample.c`: dense field to matches, by certainty threshold and
+   count, balanced over the image as RoMa's `sample` (KDE-weighted
+   rejection; *to verify* against `~/dev/RoMa/romatch/models/matcher.py`),
+   with a fixed seed so results repeat.
+2. `src/tiles.c`: images larger than one tile are matched tile by tile
+   with overlap (the addon's region tiling, without GRASS), matches
+   de-duplicated in the overlaps, coordinates in whole-image pixels.
+   A coarse pass on downsampled images may set the per-tile search
+   window, as geovision narrows the reference.
+
+### P5: Robust estimation
+
+The addon's `models.c` / `robust.c` / `maxflow.c` behind
+`matchcl_estimate()`: model type, method, threshold, confidence,
+iterations, seed; returns the model, its inverse where it exists, the
+inlier mask, residuals, leave-one-out residuals for linear models, and
+`model_plausible` at a given point and bound. Same results as the addon
+on the P0 matches.
+
+### P6: Interfaces
+
+All work lives in `libmatchcl`; `cli/matchcl.c` and the Python module only
+parse arguments and call it. Follow the shape of
+`~/dev/sam3_opencl/include/sam3cl.h` (context / model / image / params
+objects, `*_options_default()` initialisers, `char *err, size_t errlen`
+on every call that can fail, progress and log callbacks).
+
+1. **C API (`include/matchcl.h`)**, opaque handles, C11, `extern "C"`
+   guard, `#pragma GCC visibility push(default)`:
+   - versions: `matchcl_version()` (string), `matchcl_abi_version()`
+     and `MATCHCL_ABI_VERSION` (bumped with the SONAME on any
+     incompatible change);
+   - context: `matchcl_ctx_options_default`, `matchcl_ctx_create(opts,
+     err, errlen)`, `matchcl_ctx_destroy`, `matchcl_ctx_device_name`,
+     `matchcl_ctx_profile`, `matchcl_ctx_profile_reason`,
+     `matchcl_list_devices`, `matchcl_profile_parse`,
+     `matchcl_precision_parse`;
+   - weights: `matchcl_default_models_dir`, `matchcl_weights_status`,
+     `matchcl_fetch(matcher, progress, user, err, errlen)` (refused when
+     `MATCHCL_OFFLINE=1`);
+   - matchers: `matchcl_matcher_parse(name)`,
+     `matchcl_matcher_load(ctx, kind, opts, err, errlen)` with kind
+     `MATCHCL_ROMA_V2REF`, `MATCHCL_ROMA`, `MATCHCL_ELOFTR`,
+     `MATCHCL_MATCHANYTHING`, `MATCHCL_DISK`,
+     `MATCHCL_MATCHANYTHING_ROMA`; `matchcl_matcher_free`;
+     `matchcl_matcher_info` (dense or not, tile multiple, predicts sd);
+   - images: `matchcl_image_from_array(data, type (u8, u16, f32), bands
+     (1 or 3), rows, cols, stride, valid_mask, &img)` with **no copy**
+     when the caller's buffer is suitable (numpy), `matchcl_image_free`;
+   - run: `matchcl_match_options_default` (tile, overlap, coarse and
+     upsample resolution, certainty threshold, sample count, seed,
+     cycle check, search window in B); `matchcl_match(matcher, A, B,
+     opts, &matches, err, errlen)`; `matchcl_dense(matcher, A, B, opts,
+     &field, err, errlen)`; results as typed arrays owned by the library
+     (`const float *data`, count, strides), freed by
+     `matchcl_matches_free` / `matchcl_field_free`;
+   - estimation: `matchcl_estimate_options_default`,
+     `matchcl_estimate(matches or raw points, opts, &est, err, errlen)`,
+     `matchcl_model_apply`, `matchcl_model_plausible`,
+     `matchcl_estimate_free`;
+   - writers: `matchcl_write_json`, `matchcl_write_npz` (matches),
+     `matchcl_write_field_tiff` in the command only (GDAL);
+   - callbacks: `matchcl_progress_fn(void *user, double fraction, const
+     char *stage)`, `matchcl_log_fn(void *user, int level, const char
+     *msg)`, set per context; MetaMonitor reporting is the default
+     progress sink, off with `opts.metamonitor = 0`;
+   - rules: no global state (two contexts in one process work);
+     thread-safe across contexts; no `exit()` or stdout printing in the
+     library; errors as negative `MATCHCL_E*` codes plus the message.
+2. **CLI** `matchcl`: `match A B` (matches as JSON / `.npz` / CSV),
+   `dense A B` (shift and certainty rasters, GeoTIFF with A's
+   georeferencing), `estimate A B --model affine --method magsac` (the
+   model, inliers, RMSE, plausibility, and the mapping between the two
+   georeferenced images when both have one), `info --json` (version,
+   ABI, device, profile, weights present per matcher), `fetch [matcher]`,
+   `selftest` (golden tests shipped in `/usr/share/matchcl/selftest`),
+   `--version`, `-q`, `--json`.
+3. **Python module `matchcl`**:
+   - finds `libmatchcl.so.0` with `ctypes.util.find_library("matchcl")`,
+     or `MATCHCL_LIBRARY`; checks `matchcl_abi_version()` at import and
+     fails loudly on a mismatch;
+   - `matchcl.Context(device=..., profile=..., precision=...)`,
+     `ctx.load("roma_v2ref")`, `matcher.match(a, b, num=5000,
+     threshold=..., window=...) -> Matches` (numpy views: `xa, ya, xb,
+     yb, cost, sd, cycle`), `matcher.dense(a, b) -> Field`,
+     `matchcl.estimate(matches, model="affine", method="magsac") ->
+     Estimate` (`model`, `inliers`, `rmse`, `plausible(x, y, bound)`),
+     `matchcl.weights_status()`, `matchcl.version()`,
+     `matchcl.abi_version()`; context managers free the handles;
+   - numpy arrays passed by pointer (C-contiguous, converted once if
+     not); results kept alive by a reference to their owner, or copied
+     on request;
+   - C errors become `matchcl.Error` with the library message; progress
+     and log callbacks can be Python callables;
+   - pytest suite in `python/tests/` on the golden dumps.
+4. **pkg-config** `matchcl.pc` and a CMake config (`find_package(matchcl)`,
+   target `matchcl::matchcl`), as yolocl 0.2.0.
+5. **Docs**: `doc/matchcl.1`, `doc/libmatchcl.3` (API overview with a C
+   example), README sections for C and Python with a minimal example
+   each, the matcher table with licences.
+
+### P7: Selftest
+
+`matchcl selftest`: small golden inputs per matcher (a few tiles, about
+a few MB in total) shipped in the `matchcl` package; compares matches and
+fields to the stored outputs within Section 6; skips, and says so, a
+matcher whose weights are absent.
+
+### P8: Performance (on mains power, `upower` logged)
+
+Per kernel profile per matcher; fp16 vs fp32; NEO vs rusticl vs PoCL
+`cpu` profile. Target: at least the addon's P0 timings on the Iris Xe
+with NEO, and RoMa well under geovision's current PyTorch CPU run (minutes
+per pair).
+
+### P9: Packaging
+
+As `~/dev/yolo_opencl/debian` and `~/dev/sam3_opencl/debian` (0.2.0):
+
+| Package | Section | Contents |
+|---|---|---|
+| `libmatchcl0` | libs | `libmatchcl.so.0*` (SONAME from `SOVERSION`), symbols file |
+| `libmatchcl-dev` | libdevel | `matchcl.h`, `libmatchcl.so`, `matchcl.pc`, CMake config, `libmatchcl.3` |
+| `matchcl` | science | the command, `matchcl.1`, selftest data |
+| `python3-matchcl` | python | the module; Architecture all; Depends `libmatchcl0 (>= ${source:Version}), libmatchcl0 (<< ${source:Version}.1~)`, `python3-numpy` |
+
+No weights in any package. Unlicense in `debian/copyright`, plus the
+upstream notices (Section 4) and the weights' licences.
+
+**Full Debian package construct** (the checklist of
+`~/dev/delineate_opencl/TODO.md` Section 6): `control` with Homepage/Vcs,
+`Rules-Requires-Root: no`, Multi-Arch, `Testsuite: autopkgtest`; `rules`
+with `--with python3`, the import check against the built library in
+`override_dh_auto_test`, tests under `nocheck`; a `.symbols` file with
+`* Build-Depends-Package: libmatchcl-dev`; `.manpages` files; autopkgtest
+(`debian/tests/control`: `--version`, `info --json`, `selftest` on PoCL,
+Python import, a C program and a CMake `find_package` build);
+`lintian -I --pedantic` clean; install and removal test in a clean trixie
+schroot or container.
+
+### P10: Licence gate for the cross-modal matchers
+
+Decide with the user, before packaging (Section 7, risk 1), whether
+`matchanything` and `matchanything_roma` ship in the published packages,
+are a build option (`-DMATCHCL_MATCHANYTHING=ON`, off by default), or stay
+personal-use only.
+
+### P11: `i.coregistration.opencl` links the library (ask first)
+
+Only with the user's go-ahead, and when that tree's own uncommitted work
+is settled: replace the moved files in the addon by `#include <matchcl.h>`
+and `pkg-config --libs matchcl`; keep `image.c`, `gcp.c`, `dense.c`,
+`estimate.c`, `main.c`; map `profile=`/`precision=` options onto the
+library; its pytest suite and the P0 golden outputs must give the same
+control points. Build through the grass-addons symlink as usual and copy
+the result to the other installed places.
+
+### P12: Geovision integration (geovision TODO item 15)
+
+Done on the geovision side, after `matchcl` is packaged and installed by
+the user. Nothing in this repository depends on geovision.
+
+- Detection: geovision checks `matchcl info --json` (version, device,
+  weights per matcher); if `matchcl` is missing or its weights are
+  absent, `locate_in_reference` says so and names the package; it never
+  fetches or builds anything itself.
+- `match.py`: `_roma_pairs` calls `matchcl` (`roma_v2ref` by default,
+  `matchanything` for cross-modal pairs when present) instead of PyTorch
+  RoMa; keeps the SIFT-first order, the cache and the plausibility check
+  (which can use `matchcl.estimate` and `plausible`); `torch`, `PIL` and
+  the `~/dev/RoMa` path leave the run time.
+- Test with a fake `matchcl` module, as the delineatecl and flairhubcl
+  tests do; then the C2RD drone vs LiDAR HD pair against the 5.7 m of
+  report Section 7.17.
+
+## 6. Validation tolerances
+
+| Output | Against | Tolerance |
+|---|---|---|
+| each kernel (unit test) | numpy | max abs error <= 1e-5 x max abs value |
+| network intermediates | PyTorch dumps (P0.2) | relative L2 <= 1e-4 per stage |
+| dense field | addon (P0.1) | median shift difference <= 0.01 px; certainty abs diff <= 1e-3 |
+| matches | addon (P0.1) | same count +- 1 %; positions within 0.05 px for matched pairs |
+| estimated model | addon | same inliers +- 1 %; RMSE within 1 % |
+| timings | addon (P0.1) | not slower on the same device and power state |
+
+fp16: dense field median shift within 0.05 px of fp32; estimated model
+RMSE within 5 % of fp32.
+
+## 7. Open questions & risks
+
+1. **Licences.** RoMa, RoMa v2 (MIT), DISK, LoFTR, kornia (Apache-2.0):
+   fine. EfficientLoFTR moved to the Project Registration License v1.0
+   on 15 September 2026 (commit `07e9c14`); the addon translates the
+   earlier Apache-2.0 code. Check the licence of the
+   `zju-community/efficientloftr` weights card again before packaging.
+   MatchAnything has no code licence earlier than the registration
+   licence, which is not compatible with an Unlicense release: P10
+   decides.
+2. **Two trees diverging.** Until P11, fixes in the addon and in the
+   library must be carried both ways; keep a short `doc/sync.md` of the
+   addon commit each file was taken from.
+3. **DINOv2 at 1.2 GB.** RoMa needs it whole; on a device whose max
+   allocation is smaller, split the weights per block (fail loudly if a
+   single tensor does not fit).
+4. **Balanced sampling.** Geovision uses RoMa's own `sample()`; the addon
+   samples the warp by blocks. P4 must reproduce RoMa's behaviour closely
+   enough that geovision's results do not change (compare inlier counts
+   on the C2RD pair).
+5. **Image sizes.** RoMa runs at fixed coarse / upsample resolutions;
+   very elongated images or tiny ones need the tiling and padding rules
+   stated in the manual, not silent resizes.
+
+## 8. Effort, *estimate*
+
+| Phase | Days |
+|---|---|
+| P0 baseline and harness | 0.5 |
+| P1 extraction, GRASS removed, unit tests | 1 |
+| P2 weights | 0.25 |
+| P3 device profiles | 1-1.5 |
+| P4-P5 sampling, tiling, estimation | 0.5-1 |
+| P6-P7 API, CLI, Python module, selftest | 1-1.5 |
+| P8-P9 performance, packaging (4 Debian packages) | 0.5-1 |
+| P12 geovision integration | 0.25 |
+| **Total** | **5-7 working days** |
+| P11 addon links the library (optional, ask first) | +0.5 |
+
+The geovision TODO's earlier figure (3-5 days) left out the device
+profiles (P3), which the addon has not done yet.
+
+## 9. Other tools used, their OpenCL versions & PyTorch/CUDA dependencies
+
+Checked 18 December 2026 against the local trees and `github.com/YannChemin` (all public).
+
+| Component used | Upstream needs | OpenCL version on this PC | Public on GitHub |
+|---|---|---|---|
+| RoMa (DINOv2 ViT-L/14, VGG19-BN, GP, decoder) | PyTorch >= 2.5.1, torchvision, kornia, einops; optional CUDA local-correlation kernel (`use_custom_corr`) | `i.coregistration.opencl` (`roma.c`) | yes |
+| RoMa v2 refiners | PyTorch, torchvision, kornia (RoMa v2 itself also DINOv3; device code in `features.py`, `device.py`) | `i.coregistration.opencl` | yes |
+| Efficient LoFTR, MatchAnything (ELoFTR) | PyTorch, kornia, einops, pytorch-lightning; CUDA paths in the matching and attention code | `i.coregistration.opencl` (`eloftr.c`) | yes |
+| DISK | PyTorch (submodules `torch-dimcheck`, `torch-localize`) | `i.coregistration.opencl` (`disk.c`) | yes |
+| AdaLAM | PyTorch (kornia), CUDA by default upstream | `i.coregistration.opencl` (`adalam.c`, host C) | yes |
+| MAGSAC++, Graph-Cut RANSAC | C++ / OpenCV, no GPU | `i.coregistration.opencl` (`robust.c`, host C) | yes |
+| GEMM `gemm_big`, progress | - | `i.sam3.opencl` | yes |
+| kernel embedding, JSON, Debian shape | - | `yolo_opencl`, `sam3_opencl` | yes |
+
+geovision today runs RoMa through PyTorch on the CPU (`match.py`); that is
+the only PyTorch use this library removes from geovision.

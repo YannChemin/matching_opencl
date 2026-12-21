@@ -1,0 +1,39 @@
+0..Input bands (R, G, B): <q.1@PERMANENT>, <q.2@PERMANENT>, <q.3@PERMANENT>
+Reading imagery group <img>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+Band <q.1@PERMANENT>: stretch 270.949 .. 1737.99 (range 201 .. 4708)
+Band <q.2@PERMANENT>: stretch 440.053 .. 1396 (range 323 .. 4132)
+Band <q.3@PERMANENT>: stretch 315.007 .. 1114.01 (range 255 .. 3692)
+Input bands (R, G, B): <r.1@PERMANENT>, <r.2@PERMANENT>, <r.3@PERMANENT>
+Reading imagery group <r>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+Band <r.1@PERMANENT>: stretch 279.898 .. 3388.03 (range 212 .. 8360)
+Band <r.2@PERMANENT>: stretch 471.073 .. 2563.93 (range 331 .. 7172)
+Band <r.3@PERMANENT>: stretch 318.046 .. 1976.05 (range 254 .. 7360)
+OpenCL device: Intel(R) Iris(R) Xe Graphics [Intel(R) OpenCL Graphics], 14399 MiB, max buffer 4095 MiB
+Checkpoint </home/yann/models/roma/roma_outdoor.pth>: 541 tensors
+Checkpoint </home/yann/models/roma/dinov2_vitl14_pretrain.pth>: 343 tensors
+Checkpoint </home/yann/models/romav2/romav2_refiners.pt>: 288 tensors
+2..Matching 1 tile(s) of 1024 x 1024 cells with <roma_v2ref>...
+87..Timing: device stage 13.7 s, matching and filters 0.0 s, for 1 tile(s)
+Dense shift written to <dense_m_dx>, <dense_m_dy>, <dense_m_certainty>, <dense_m_sd>
+609 matches (roma_v2ref); 0 dropped by max_sd=, 0 by max_cycle=, 0 by max_shift=, 0 by tolerance=; 0 refined
+Per tile (superansac, affine model, threshold 30): 609 of 609 matches kept
+608 control points after merging 1 sharing a reference cell
+Shift source -> reference: median east -3.974, north 4.413 map units (median absolute deviation 0.766, 0.839)
+Using native format
+Building topology for vector map <gcp@PERMANENT>...
+Registering primitives...
+
+608 primitives registered
+608 vertices registered
+Topology was built
+Number of nodes: 0
+Number of primitives: 608
+Number of points: 608
+Number of lines: 0
+Number of boundaries: 0
+Number of centroids: 0
+Number of areas: 0
+Number of isles: 0
+99..100

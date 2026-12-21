@@ -1,0 +1,30 @@
+{
+ "name": "synthetic",
+ "kind": "synthetic warp with a known field (eval_synthetic.py)",
+ "query": null,
+ "reference": "reference.tif",
+ "reference_size": [
+  3738,
+  2690
+ ],
+ "resolution_m": 0.03,
+ "crs": "EPSG:32631",
+ "scenarios": "translation,affine,smooth,objects,radiometric",
+ "seed": 20261014,
+ "window": 2048,
+ "sources": {
+  "b_red_293f706165d4.tif": {
+   "path": "/home/yann/.cache/geovision/grass/b_red_293f706165d4.tif",
+   "sha256": "8e7b92984bca8e312f722bceeb876d1e340242ed1158562f6969c9b7db3fc805"
+  },
+  "b_green_53094b34f393.tif": {
+   "path": "/home/yann/.cache/geovision/grass/b_green_53094b34f393.tif",
+   "sha256": "f9606da35eee4e7b03d03a9641010941c116037e4379ff83b0b812f8632738af"
+  },
+  "b_blue_382c6633d78c.tif": {
+   "path": "/home/yann/.cache/geovision/grass/b_blue_382c6633d78c.tif",
+   "sha256": "5e86883204d606423bf8df4a7769d9201697db0e50a09640c466308d2bf47d04"
+  }
+ },
+ "built": "2026-12-20T10:05:14+00:00"
+}
