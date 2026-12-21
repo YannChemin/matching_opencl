@@ -244,6 +244,25 @@ void weights_path(const struct weights_file *f, char *path, size_t n)
     snprintf(path, n, "%s", first);
 }
 
+/* The central weights folder: $MATCHCL_MODELS when set, else
+ * $HOME/models (the first candidate weights_path() resolves to). */
+void matchcl_default_models_dir(char *buf, size_t len)
+{
+    const char *env = getenv("MATCHCL_MODELS");
+
+    if (!buf || len == 0)
+        return;
+    if (env && *env)
+        snprintf(buf, len, "%s", env);
+    else {
+        env = getenv("HOME");
+        if (env && *env)
+            snprintf(buf, len, "%s/models", env);
+        else
+            buf[0] = '\0';
+    }
+}
+
 enum matchcl_weights_state weights_state(const struct weights_file *f)
 {
     char path[PATH_MAX];

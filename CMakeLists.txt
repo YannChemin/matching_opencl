@@ -17,6 +17,7 @@ find_package(OpenCL REQUIRED)
 find_package(CURL REQUIRED)
 find_package(OpenMP COMPONENTS C)
 option(MATCHCL_BUILD_TESTS "Build the check programs and the API test" ON)
+option(MATCHCL_BUILD_CLI "Build the matchcl command (needs GDAL)" ON)
 
 # Embed the OpenCL kernels as C string literals at build time (the
 # addon's generated *_cl.h headers are build products, not sources).
@@ -39,7 +40,8 @@ endforeach()
 # (which call the internal ops and OpenCL helpers directly) link it too,
 # so nothing but the matchcl_* API needs to be exported.
 add_library(matchcl_obj OBJECT
-  src/api.c src/log.c src/ocl.c src/ops.c src/pth.c src/download.c
+  src/api.c src/ctx.c src/image.c src/matcher_api.c src/run.c src/write.c
+  src/log.c src/ocl.c src/ops.c src/pth.c src/download.c
   src/progress.c src/sha256.c src/mm.c src/weights.c
   src/roma.c src/eloftr.c src/disk.c src/adalam.c
   src/matcher.c src/matcher_roma.c src/matcher_eloftr.c src/matcher_disk.c
@@ -69,6 +71,19 @@ if(OpenMP_C_FOUND)
 endif()
 set_target_properties(matchcl PROPERTIES
   VERSION ${PROJECT_VERSION} SOVERSION ${SOVERSION})
+
+# The command: it parses arguments and calls the library; the GeoTIFF
+# reading and writing live here (they need GDAL), the library writes
+# JSON and NPZ only.
+if(MATCHCL_BUILD_CLI)
+  find_package(GDAL REQUIRED)
+  add_executable(matchcl-cli cli/matchcl.c)
+  target_link_libraries(matchcl-cli PRIVATE matchcl GDAL::GDAL m)
+  target_compile_definitions(matchcl-cli PRIVATE _GNU_SOURCE)
+  target_compile_options(matchcl-cli PRIVATE -Wall -Wextra
+                         -Wno-unused-parameter)
+  set_target_properties(matchcl-cli PROPERTIES OUTPUT_NAME matchcl)
+endif()
 
 if(MATCHCL_BUILD_TESTS)
   # The generic kernel check (tests/ops_check.c) and its comparison
@@ -142,12 +157,21 @@ if(MATCHCL_BUILD_TESTS)
   # build exports nothing else.
   add_executable(test_api tests/test_api.c)
   target_link_libraries(test_api PRIVATE matchcl)
+
+  # The P6 public API check (tests/api_check.c): contexts, images,
+  # matcher load and info, an end-to-end match, the writers and the
+  # estimate over the matches. Public symbols only, like test_api.
+  add_executable(api_check tests/api_check.c)
+  target_link_libraries(api_check PRIVATE matchcl m)
 endif()
 
 configure_file(matchcl.pc.in matchcl.pc @ONLY)
 
 install(TARGETS matchcl EXPORT matchclTargets
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+if(MATCHCL_BUILD_CLI)
+  install(TARGETS matchcl-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 include(CMakePackageConfigHelpers)
 set(MATCHCL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/matchcl)
 install(EXPORT matchclTargets NAMESPACE matchcl:: DESTINATION

@@ -6,10 +6,32 @@
  * library with a C header, a command and a Python module. No PyTorch,
  * CUDA or Python at run time.
  *
- * The API grows phase by phase (TODO.md is the work plan): this header
- * now carries the version pair, the error codes, the callback types,
- * the matcher names, the weight lookup and fetch, and the robust
- * estimation; the context, matcher, image and run calls come with P6. */
+ * The API (TODO.md is the work plan): the version pair, the error codes,
+ * the callbacks, the matchers, the weight lookup and fetch, the robust
+ * estimation (P0..P5), and -- P6 -- the context and device calls, the
+ * image, matcher, run and writer calls this header completes below.
+ *
+ * Typical use:
+ *
+ *     struct matchcl_ctx_options co;
+ *     char err[256];
+ *     matchcl_ctx_options_default(&co);
+ *     struct matchcl_ctx *ctx = matchcl_ctx_create(&co, err, sizeof(err));
+ *     matchcl_matcher *m = NULL;
+ *     matchcl_matcher_load(ctx, MATCHCL_ROMA_V2REF, NULL, &m, err,
+ *                          sizeof(err));
+ *     struct matchcl_image a, b;
+ *     matchcl_image_from_array(..., &a, ...);
+ *     struct matchcl_matches *matches = NULL;
+ *     matchcl_match(m, &a, &b, NULL, &matches, err, sizeof(err));
+ *     matchcl_write_json(matches, "matches.json", err, sizeof(err));
+ *     matchcl_matches_free(matches);
+ *     matchcl_matcher_free(m);
+ *     matchcl_ctx_destroy(ctx);
+ *
+ * Rules: no global state (two contexts in one process work), no exit()
+ * or stdout printing in the library, every call that can fail returns a
+ * MATCHCL_E* code and puts its message in the caller's err buffer. */
 
 #ifndef MATCHCL_H
 #define MATCHCL_H
@@ -250,6 +272,311 @@ MATCHCL_EXPORT int matchcl_model_apply(const struct matchcl_transform *m,
  * (including a NULL or malformed model). */
 MATCHCL_EXPORT int matchcl_model_plausible(const struct matchcl_transform *m,
                                            double x, double y, double bound);
+
+/* ---- Contexts and devices (P6) ------------------------------------- */
+
+/* The device class to run on. MATCHCL_PROFILE_AUTO lets the runtime
+ * take the first device whose kernels build, GPUs first; the others
+ * force a class, and a forced class that cannot run fails loudly (there
+ * is no silent fallback). */
+enum matchcl_profile {
+    MATCHCL_PROFILE_AUTO = 0,
+    MATCHCL_PROFILE_CPU,  /* host-memory device (PoCL) */
+    MATCHCL_PROFILE_IGPU, /* GPU sharing host memory: mapped transfers */
+    MATCHCL_PROFILE_DGPU, /* GPU with its own memory on an internal link */
+    MATCHCL_PROFILE_EGPU, /* GPU behind a slow link: pinned staging */
+    MATCHCL_PROFILE_MAX   /* invalid; the parse functions never return it */
+};
+
+/* Weight storage. MATCHCL_FP32 keeps every weight in single precision;
+ * MATCHCL_FP16 stores the GEMM weight matrices as IEEE half (about half
+ * the weight memory and bandwidth; the arithmetic stays single). */
+enum matchcl_precision { MATCHCL_FP32 = 0, MATCHCL_FP16 = 1 };
+
+/* Options of matchcl_ctx_create. Fill with matchcl_ctx_options_default
+ * and change what is needed; a NULL argument takes every default. */
+struct matchcl_ctx_options {
+    /* "auto" (GPUs first, then any device), "gpu" or "cpu" (NULL:
+     * "auto"). Also read from $MATCHCL_DEVICE when NULL. */
+    const char *device;
+    /* Case-insensitive substring of the platform name, to stay on one
+     * OpenCL platform ("rusticl", "PoCL"); NULL: any platform. */
+    const char *platform;
+    enum matchcl_profile profile;
+    enum matchcl_precision precision;
+    /* 0 silent, 1 messages and warnings, 2 detail, 3 debugging (the
+     * default 1), when no log callback is given. */
+    int verbose;
+    /* Progress of the long calls (matcher load, match, dense): one
+     * rising fraction 0..1 with the stage name. NULL: the MetaMonitor
+     * slot of the metamonitor option, or nothing. */
+    matchcl_progress_fn progress;
+    void *progress_user;
+    /* Messages: level 0 warning, 1 message, 2 detail, 3 debugging.
+     * NULL: stderr according to verbose. */
+    matchcl_log_fn log;
+    void *log_user;
+    /* 1 (the default): with no progress callback, the context writes a
+     * MetaMonitor slot (https://github.com/YannChemin/MetaMonitor) while
+     * it runs. Best effort: no spool, no slot, no failure. */
+    int metamonitor;
+};
+
+MATCHCL_EXPORT void
+matchcl_ctx_options_default(struct matchcl_ctx_options *o);
+
+/* A session on one device: the OpenCL backend and its kernel cache, the
+ * callbacks and the MetaMonitor slot. Two contexts in one process each
+ * hold their own device. NULL options take the defaults. Returns the
+ * context, or NULL with the message in err (no device, a forced profile
+ * or precision=fp16 that cannot run, kernels that do not build). */
+MATCHCL_EXPORT struct matchcl_ctx *
+matchcl_ctx_create(const struct matchcl_ctx_options *opts, char *err,
+                   size_t errlen);
+
+MATCHCL_EXPORT void matchcl_ctx_destroy(struct matchcl_ctx *ctx);
+
+/* The device of a context: its name, its platform, the profile it runs
+ * at and why that profile was chosen. */
+MATCHCL_EXPORT const char *matchcl_ctx_device_name(const struct matchcl_ctx *ctx);
+MATCHCL_EXPORT const char *matchcl_ctx_platform_name(const struct matchcl_ctx *ctx);
+MATCHCL_EXPORT enum matchcl_profile matchcl_ctx_profile(const struct matchcl_ctx *ctx);
+MATCHCL_EXPORT const char *matchcl_ctx_profile_reason(const struct matchcl_ctx *ctx);
+
+/* Name of a profile ("auto", "cpu", "igpu", "dgpu", "egpu"), and the
+ * profile of a name, -1 if unknown. */
+MATCHCL_EXPORT const char *matchcl_profile_name(enum matchcl_profile p);
+MATCHCL_EXPORT int matchcl_profile_parse(const char *s);
+/* "fp32" and "fp16" (case-insensitive) give MATCHCL_FP32 / MATCHCL_FP16,
+ * -1 if unknown; matchcl_precision_name gives the name back. */
+MATCHCL_EXPORT int matchcl_precision_parse(const char *s);
+MATCHCL_EXPORT const char *matchcl_precision_name(int precision);
+
+/* One OpenCL device, as matchcl_list_devices reports it. */
+struct matchcl_device {
+    char name[128];     /* CL_DEVICE_NAME */
+    char platform[128]; /* the platform it belongs to */
+    int is_gpu;         /* a GPU or an accelerator (not a CPU device) */
+};
+
+/* Fill out[0 .. n-1], at most max of them, with the devices the OpenCL
+ * runtime sees (no device is probed further: listing never builds the
+ * kernels). Returns the number filled, 0 when no OpenCL platform is
+ * installed, or a MATCHCL_E* code. */
+MATCHCL_EXPORT int matchcl_list_devices(struct matchcl_device *out, int max,
+                                        char *err, size_t errlen);
+
+/* The central weights folder: $MATCHCL_MODELS when set, else
+ * $HOME/models (the lookup of matchcl_weights_status). */
+MATCHCL_EXPORT void matchcl_default_models_dir(char *buf, size_t len);
+
+/* ---- Images (P6) ---------------------------------------------------- */
+
+/* The element type of a caller buffer. */
+enum matchcl_dtype {
+    MATCHCL_F32 = 0, /* float, already 0..1 */
+    MATCHCL_U8,      /* unsigned char, divided by 255 */
+    MATCHCL_U16      /* unsigned short, divided by 65535 */
+};
+
+/* One image for the run calls: rows x cols cells of bands (1 or 3)
+ * floats in 0..1, pixel-interleaved (cell (row, col) band b at
+ * data[row * stride + col * bands + b]), with the validity of the cells
+ * (rows * cols bytes, 0 where there is no data; NULL: every cell is
+ * valid). The run calls need both images the same size; a 1-band image
+ * stands for grey and is replicated to R = G = B at tile preparation. */
+struct matchcl_image {
+    int rows, cols, bands;
+    size_t stride; /* elements between rows, at least cols * bands */
+    float *data;
+    const unsigned char *valid; /* referenced, not owned */
+    int owned;                  /* 1: matchcl_image_free() releases data */
+};
+
+/* Take data as an image of the given type. With MATCHCL_F32 and a
+ * stride of at least cols * bands elements the buffer is referenced,
+ * not copied (owned stays 0: the caller keeps data and valid alive for
+ * as long as the image is used); MATCHCL_U8 and MATCHCL_U16 are
+ * converted into a buffer the image owns (data then points at it).
+ * Returns MATCHCL_OK or MATCHCL_EINVAL / MATCHCL_ENOMEM. */
+MATCHCL_EXPORT int matchcl_image_from_array(const void *data,
+                                            enum matchcl_dtype dtype, int bands,
+                                            int rows, int cols, size_t stride,
+                                            const unsigned char *valid,
+                                            struct matchcl_image *img, char *err,
+                                            size_t errlen);
+
+/* Release what matchcl_image_from_array converted (owned images). */
+MATCHCL_EXPORT void matchcl_image_free(struct matchcl_image *img);
+
+/* ---- Matchers (P6) --------------------------------------------------- */
+
+/* A loaded matcher: the weights of one of enum matchcl_matcher on the
+ * device of a context. Opaque; freed by matchcl_matcher_free().
+ * (The tag carries the _s suffix: enum matchcl_matcher and struct tags
+ * share one namespace in C.) */
+typedef struct matchcl_matcher_s matchcl_matcher;
+
+/* Options of matchcl_matcher_load; the defaults are the addon's. */
+struct matchcl_matcher_options {
+    /* Roma family: the least certainty a sampled match carries (0:
+     * 0.5, the addon's default). */
+    float min_cert;
+    /* DISK: keypoints per image and tile (0: 2048). */
+    int features;
+    /* DISK: heatmap score threshold (0: 0, the addon's default). */
+    float threshold;
+};
+
+MATCHCL_EXPORT void
+matchcl_matcher_options_default(struct matchcl_matcher_options *o);
+
+/* What a matcher gives (matchcl_matcher_info). */
+struct matchcl_matcher_info {
+    const char *name; /* "roma_v2ref", ... */
+    int dense;        /* gives a dense field (matchcl_dense) */
+    int has_sd;       /* the field carries a predicted standard deviation */
+    int cycle;        /* matches carry a forward-backward cycle error */
+    int multiple;     /* tile sides are multiples of this */
+};
+
+/* Load the weights of a matcher onto the device of ctx: the files are
+ * resolved (matchcl_weights_status says where they are), opened,
+ * uploaded and closed again; the matcher holds no file afterwards. A
+ * missing file is MATCHCL_ENOENT (the message says to fetch it), a
+ * missing opt-in file MATCHCL_EOPTIN. Returns MATCHCL_OK or a
+ * MATCHCL_E* code with the message in err.
+ *
+ * The first run on a matcher fixes its tile geometry (the work buffers
+ * are allocated once, as in the addon): a later run with another tile
+ * size fails with a message saying to load the matcher again. */
+MATCHCL_EXPORT int matchcl_matcher_load(struct matchcl_ctx *ctx,
+                                        enum matchcl_matcher kind,
+                                        const struct matchcl_matcher_options *opts,
+                                        matchcl_matcher **matcher, char *err,
+                                        size_t errlen);
+
+MATCHCL_EXPORT void matchcl_matcher_free(matchcl_matcher *matcher);
+
+/* Fill info from a matcher. Returns MATCHCL_OK or MATCHCL_EINVAL. */
+MATCHCL_EXPORT int matchcl_matcher_info(matchcl_matcher *matcher,
+                                        struct matchcl_matcher_info *info,
+                                        char *err, size_t errlen);
+
+/* ---- Runs (P6) ------------------------------------------------------- */
+
+/* Options of matchcl_match and matchcl_dense; the defaults tile at
+ * 1024 cells with no overlap and keep every match. A and B must be the
+ * same size (the tile loop assumes it).
+ *
+ * tile and overlap are the addon's tile_size= and tile_overlap=; the
+ * matcher rounds tile up to its multiple. certainty keeps the matches
+ * of at least that certainty (cost <= 1 - certainty; 0: keep all). num
+ * samples that many matches from the rest by certainty (mc_sample, the
+ * addon's and RoMa's sampling; 0: keep all). seed fixes the sample.
+ * max_cycle drops the matches whose forward-backward cycle error
+ * exceeds it, in cells (0: off; only the Roma family computes one, and
+ * it also switches the reverse warp on). window keeps the matches whose
+ * shift lies within that many cells on either axis (0: the whole of B;
+ * a coarse pass narrows the search, as geovision does). dedup_radius is
+ * the radius within which two matches of different tiles are taken to
+ * be the same scene point and merged, the one deeper inside its tile
+ * winning (0: the default, max(2, overlap / 8), off without overlap).
+ *
+ * There is no coarse resolution or upsample option here: the coarse
+ * grid is baked into the matchers (RoMa's anchor grid and the DINOv2
+ * input are fixed at 560 cells), and the fine pass runs at the tile
+ * size -- tile is the upsample knob. */
+struct matchcl_match_options {
+    int tile;
+    int overlap;
+    double certainty;
+    int num;
+    unsigned long long seed;
+    double max_cycle;
+    int window;
+    int dedup_radius;
+};
+
+MATCHCL_EXPORT void matchcl_match_options_default(struct matchcl_match_options *o);
+
+/* The matches of a run, in cells of the two images: (x1, y1) in A (the
+ * image to co-register), (x2, y2) in B (the reference), cost (lower is
+ * better), and the predicted standard deviation and the cycle error in
+ * cells where the matcher gives them (NULL otherwise). The arrays are
+ * contiguous and owned by the matches. */
+struct matchcl_matches {
+    int n;
+    float *x1, *y1;
+    float *x2, *y2;
+    float *cost;
+    float *sd;
+    float *cycle;
+};
+
+/* Match A onto B with a matcher, tile by tile (tiles_run merges the
+ * duplicates the overlaps produce), then filter (certainty, max_cycle,
+ * window) and sample (num). Returns MATCHCL_OK or a MATCHCL_E* code
+ * with the message in err; the matches are freed by
+ * matchcl_matches_free(). */
+MATCHCL_EXPORT int matchcl_match(matchcl_matcher *matcher,
+                                 const struct matchcl_image *A,
+                                 const struct matchcl_image *B,
+                                 const struct matchcl_match_options *opts,
+                                 struct matchcl_matches **matches, char *err,
+                                 size_t errlen);
+
+MATCHCL_EXPORT void matchcl_matches_free(struct matchcl_matches *matches);
+
+/* The dense shift field of a run: for every cell of A (rows x cols,
+ * row-major), the shift to B in cells (dx along the columns, dy along
+ * the rows; the images' own orientation, no north-up flip -- the
+ * command's GeoTIFF writer does that), its certainty in 0..1, and the
+ * predicted standard deviation in cells where the matcher gives one
+ * (NULL otherwise). Cells with no match carry a NAN shift and a 0
+ * certainty. Only the Roma family gives a dense field; matchcl_dense
+ * on another matcher is MATCHCL_EINVAL. */
+struct matchcl_field {
+    int rows, cols;
+    float *dx, *dy, *cert;
+    float *sd;
+};
+
+/* Dense-match A onto B: the same tile loop, the tiles blended in their
+ * overlaps with the addon's ramp weights (certainty-weighted means).
+ * Returns MATCHCL_OK or a MATCHCL_E* code; the field is freed by
+ * matchcl_field_free(). */
+MATCHCL_EXPORT int matchcl_dense(matchcl_matcher *matcher,
+                                 const struct matchcl_image *A,
+                                 const struct matchcl_image *B,
+                                 const struct matchcl_match_options *opts,
+                                 struct matchcl_field **field, char *err,
+                                 size_t errlen);
+
+MATCHCL_EXPORT void matchcl_field_free(struct matchcl_field *field);
+
+/* matchcl_estimate over the matches of a run: the points (x1, y1, x2,
+ * y2) map A onto B, the costs rank them for PROSAC. A fit that finds no
+ * plausible model is a result (MATCHCL_OK, est->ok = 0). */
+MATCHCL_EXPORT int matchcl_estimate_matches(const struct matchcl_matches *matches,
+                                            const struct matchcl_estimate_options *opts,
+                                            struct matchcl_estimate **est, char *err,
+                                            size_t errlen);
+
+/* ---- Writers (P6) ---------------------------------------------------- */
+
+/* The matches as JSON: {"n": n, "x1": [...], "y1": [...], "x2": [...],
+ * "y2": [...], "cost": [...]}, plus "sd" and "cycle" when the matcher
+ * gave them. The command's dense GeoTIFF writer lives in the command
+ * (it needs GDAL); the library writes JSON and NPZ only. */
+MATCHCL_EXPORT int matchcl_write_json(const struct matchcl_matches *matches,
+                                      const char *path, char *err, size_t errlen);
+
+/* The matches as a NumPy archive (stored entries, one .npy per array:
+ * x1, y1, x2, y2, cost, and sd and cycle when present), readable by
+ * numpy.load(). */
+MATCHCL_EXPORT int matchcl_write_npz(const struct matchcl_matches *matches,
+                                     const char *path, char *err, size_t errlen);
 
 #if defined(__cplusplus)
 }

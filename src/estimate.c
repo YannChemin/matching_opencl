@@ -291,6 +291,50 @@ MATCHCL_EXPORT void matchcl_estimate_free(struct matchcl_estimate *est)
     mc_free(est);
 }
 
+MATCHCL_EXPORT int
+matchcl_estimate_matches(const struct matchcl_matches *matches,
+                         const struct matchcl_estimate_options *opts,
+                         struct matchcl_estimate **est, char *err,
+                         size_t errlen)
+{
+    double *pts;
+    int i, rc;
+
+    if (!matches) {
+        set_err(err, errlen, "matches must not be NULL");
+        return MATCHCL_EINVAL;
+    }
+    if (matches->n < 0 ||
+        (matches->n > 0 &&
+         (!matches->x1 || !matches->y1 || !matches->x2 || !matches->y2 ||
+          !matches->cost))) {
+        set_err(err, errlen,
+                "matches must be whole (n >= 0 and, when n > 0, the "
+                "x1, y1, x2, y2 and cost arrays)");
+        return MATCHCL_EINVAL;
+    }
+    /* The point buffer is plain-allocated: a failure here is this
+     * call's own MATCHCL_ENOMEM, and the fit below enters its own
+     * frame. */
+    pts = matches->n
+              ? malloc((size_t)matches->n * 4 * sizeof(*pts))
+              : NULL;
+    if (matches->n && !pts) {
+        set_err(err, errlen, "out of memory (%d points)", matches->n);
+        return MATCHCL_ENOMEM;
+    }
+    for (i = 0; i < matches->n; i++) {
+        pts[4 * (size_t)i + 0] = matches->x1[i];
+        pts[4 * (size_t)i + 1] = matches->y1[i];
+        pts[4 * (size_t)i + 2] = matches->x2[i];
+        pts[4 * (size_t)i + 3] = matches->y2[i];
+    }
+    rc = matchcl_estimate(pts, matches->n, matches->cost, opts, est, err,
+                          errlen);
+    free(pts);
+    return rc;
+}
+
 /* The public model over the core's: the fields copy across, the core
  * does the arithmetic. */
 static int model_copy(struct model *core, const struct matchcl_transform *m)
