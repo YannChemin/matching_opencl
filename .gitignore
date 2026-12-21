@@ -2,3 +2,16 @@ __pycache__/
 *.pyc
 build/
 tests/golden/scratch/
+# The big test data, kept on disk and out of git: the reference .npy
+# goldens (tests/ref/reference_compare*.py regenerate them), the
+# addon's dense reference rasters, and the big pair rasters (the
+# synthetic pair is regenerable with tests/pairs/build_pairs.py; the
+# selftest ships its own copies in tests/golden/selftest/). The tests
+# read only the small points.csv/meta.json/stderr.log goldens, which
+# stay tracked. See doc/p7.md.
+tests/golden/ref_*/
+tests/golden/ref_log.txt
+tests/golden/addon_synthetic__*/dense_*.tif
+tests/golden/addon_expeSiteAlpha_lidar__*/dense_*.tif
+tests/golden/pairs/synthetic/reference.tif
+tests/golden/pairs/expeSiteAlpha_lidar/*.tif
