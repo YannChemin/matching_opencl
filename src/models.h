@@ -51,6 +51,14 @@ double model_sqres(const struct model *m, const double *p);
  * lie within [1 / bound, bound]. */
 int model_plausible(const struct model *m, double x, double y, double bound);
 
+/* The inverse map, reference back to the image: a model of the same
+ * type with the normalizations swapped (its sn is m's rn and its rn
+ * m's sn) and the coefficients inverted, so model_apply(inv, X, Y)
+ * returns (x, y) again. Exact for the similarity, the affine and the
+ * homography; 0 for the polynomials of order 2 and 3, which have no
+ * closed-form inverse. */
+int model_inverse(struct model *inv, const struct model *m);
+
 /* Leave-one-out residuals of a model fitted by least squares to the n
  * matches pts[idx[i]] with weights w (NULL: 1): the distance of each
  * match to the model fitted without it, from the diagonal of the hat

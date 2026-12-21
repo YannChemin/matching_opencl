@@ -60,8 +60,15 @@ Work in progress; TODO.md is the authoritative work plan.
   GRASS (same counts, rectangles and last-tile shift), matches in
   whole-region pixels, the overlap duplicates merged (the deeper match
   inside its tile wins); see `doc/p4.md`.
-- P5..P12 to come — robust estimation, the full C API, CLI, Python
-  module, packaging, geovision integration.
+- **P5** done — robust estimation: the addon's estimation core behind
+  `matchcl_estimate()` (`include/matchcl.h`, `src/estimate.c`): model
+  type and method with the addon's names, the addon's standalone
+  defaults, the model and its closed-form inverse (new `model_inverse`,
+  similarity/affine/homography), the inlier mask, residuals, weights
+  and leave-one-out residuals; the five merge-0 goldens replay to the
+  addon's kept counts, labels and residuals exactly; see `doc/p5.md`.
+- P6..P12 to come — the full C API, CLI, Python module, packaging,
+  geovision integration.
 
 ## Build
 

@@ -44,6 +44,7 @@ add_library(matchcl_obj OBJECT
   src/roma.c src/eloftr.c src/disk.c src/adalam.c
   src/matcher.c src/matcher_roma.c src/matcher_eloftr.c src/matcher_disk.c
   src/models.c src/robust.c src/maxflow.c src/sample.c src/tiles.c
+  src/estimate.c
   ${GENERATED_KERNELS})
 target_include_directories(matchcl_obj PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -109,6 +110,16 @@ if(MATCHCL_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(sample_check PRIVATE matchcl_obj OpenCL::OpenCL m)
   target_compile_definitions(sample_check PRIVATE _GNU_SOURCE)
+
+  # The P5 public estimation (src/estimate.c): the unit checks and the
+  # replay of the addon's golden point tables (tests/golden, the
+  # estimates the addon logged per tile).
+  add_executable(estimate_check tests/estimate_check.c)
+  target_include_directories(estimate_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR})
+  target_link_libraries(estimate_check PRIVATE matchcl_obj OpenCL::OpenCL m)
+  target_compile_definitions(estimate_check PRIVATE _GNU_SOURCE)
 
   # The weight layer (sha256, lookup, offline fetch) and the
   # checkpoint readers (tests/pth_make.py makes the fixtures).

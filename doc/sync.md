@@ -229,3 +229,41 @@ rectangles, the dedup lattice, the shift over two tiles) and
 and balanced distributions, the isolated match) with
 `tests/sample_compare.py` (the KDE against the numpy formula in
 float64). All pass; the test matrix is in `doc/p4.md`.
+
+## P5: robust estimation (2026-12-21)
+
+Nothing new copied out: the estimation core (`src/models.c`,
+`src/robust.c`, `src/maxflow.c`) came out with P1 (their conversion
+notes above), and P5 only puts it behind the public API. The addon's
+`estimate.c` is GRASS-coupled (region, tiles, `map_coords`); `src/estimate.c` is new library code that mirrors its
+semantics -- the
+per-tile `estimate_points` contract (residuals for all points when the
+fit is ok, robust weights, the inlier flag; `only_inliers` for the
+region fit, which P6's run call will use) -- without copying it.
+
+- `src/models.c/.h`: **`model_inverse` is new** -- the addon's
+  `models.c` has no inverse. Closed-form for the similarity, the
+  affine and the homography (adjugate over the determinant), 0 for
+  poly2/poly3; the normalizations swap, so the inverse applies through
+  `model_apply`. Additive and behaviour-neutral for the addon: if the
+  addon ever wants a closed-form inverse (its output maps), carry it
+  over at P11.
+- `include/matchcl.h`: the estimation API -- the model and method
+  enums with the addon's option names, `struct matchcl_transform`
+  (named so, not `matchcl_model`: struct tags and enum tags share the
+  C namespace), the options with `matchcl_estimate_options_default`,
+  `struct matchcl_estimate`, `matchcl_estimate`,
+  `matchcl_estimate_free`, `matchcl_model_apply`,
+  `matchcl_model_plausible`. These are the P6 slots; P6 wires them
+  into the context and the run call.
+- `CMakeLists.txt`: `src/estimate.c` in `matchcl_obj`, the
+  `estimate_check` executable.
+
+New check: `tests/estimate_check.c` -- the unit checks and the golden
+replay of the five merge-0 goldens (the addon's per-tile fit inputs in
+`points.csv`, its settings in `meta.json` and `stderr.log`), which
+reproduces the addon's kept counts, inlier labels, weights and
+residuals exactly. All pass; the test matrix and the machine's `sscanf`
+`%g` quirk (a bare `%g` converts as for a `float`, this glibc 2.41 --
+use `%lf`; it cost one debugging round and is recorded in `doc/p5.md`)
+are in `doc/p5.md`.

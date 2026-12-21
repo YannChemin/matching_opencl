@@ -14,7 +14,6 @@
 #include <math.h>
 #include <string.h>
 
-
 #include "models.h"
 
 #define MAXP 20 /* Largest parameter count. */
@@ -390,6 +389,75 @@ int model_plausible(const struct model *m, double x, double y, double bound)
     s1 = sqrt(0.5 * (t + sqrt(fmax(t * t - 4 * d * d, 0))));
     s2 = d / s1;
     return s1 <= bound && s2 >= 1 / bound;
+}
+
+int model_inverse(struct model *inv, const struct model *m)
+{
+    double det, tx, ty;
+    int i;
+
+    memset(inv, 0, sizeof(*inv));
+    inv->type = m->type;
+    memcpy(inv->sn, m->rn, 3 * sizeof(double));
+    memcpy(inv->rn, m->sn, 3 * sizeof(double));
+    if (m->type == MODEL_HOMOGRAPHY) {
+        const double *h = m->c;
+        double o[9];
+
+        /* The adjugate over the determinant: the inverse of a projective
+         * map is its transposed cofactor matrix, up to scale. */
+        o[0] = h[4] * h[8] - h[5] * h[7];
+        o[1] = h[2] * h[7] - h[1] * h[8];
+        o[2] = h[1] * h[5] - h[2] * h[4];
+        o[3] = h[5] * h[6] - h[3] * h[8];
+        o[4] = h[0] * h[8] - h[2] * h[6];
+        o[5] = h[2] * h[3] - h[0] * h[5];
+        o[6] = h[3] * h[7] - h[4] * h[6];
+        o[7] = h[1] * h[6] - h[0] * h[7];
+        o[8] = h[0] * h[4] - h[1] * h[3];
+        det = h[0] * o[0] + h[1] * o[3] + h[2] * o[6];
+        if (!(fabs(det) > 0) || !isfinite(det))
+            return 0;
+        for (i = 0; i < 9; i++)
+            inv->c[i] = o[i] / det;
+        return 1;
+    }
+    if (m->type == MODEL_SIMILARITY) {
+        /* X = c0 x - c1 y + c2, Y = c1 x + c0 y + c3: the linear part
+         * is (c0, -c1; c1, c0), its inverse (c0, c1; -c1, c0) over
+         * c0^2 + c1^2 -- again a similarity. */
+        double a = m->c[0], b = m->c[1];
+
+        det = a * a + b * b;
+        if (!(det > 0) || !isfinite(det))
+            return 0;
+        tx = m->c[2];
+        ty = m->c[3];
+        inv->c[0] = a / det;
+        inv->c[1] = b / det;
+        inv->c[2] = -(a * tx + b * ty) / det;
+        inv->c[3] = -(-b * tx + a * ty) / det;
+        return 1;
+    }
+    if (m->type != MODEL_AFFINE)
+        return 0; /* the polynomials have no closed-form inverse */
+    {
+        /* X = c0 + c1 x + c2 y, Y = c3 + c4 x + c5 y. */
+        double a = m->c[1], b = m->c[2], c = m->c[4], d = m->c[5];
+
+        det = a * d - b * c;
+        if (!(fabs(det) > 1e-300) || !isfinite(det))
+            return 0;
+        tx = m->c[0];
+        ty = m->c[3];
+        inv->c[0] = -(d * tx - b * ty) / det;
+        inv->c[1] = d / det;
+        inv->c[2] = -b / det;
+        inv->c[3] = -(-c * tx + a * ty) / det;
+        inv->c[4] = -c / det;
+        inv->c[5] = a / det;
+    }
+    return 1;
 }
 
 int model_loo(enum model_type t, const double *pts, const int *idx, int n,
