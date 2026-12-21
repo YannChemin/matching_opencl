@@ -305,9 +305,8 @@ matchcl_estimate_matches(const struct matchcl_matches *matches,
         return MATCHCL_EINVAL;
     }
     if (matches->n < 0 ||
-        (matches->n > 0 &&
-         (!matches->x1 || !matches->y1 || !matches->x2 || !matches->y2 ||
-          !matches->cost))) {
+        (matches->n > 0 && (!matches->x1 || !matches->y1 || !matches->x2 ||
+                            !matches->y2 || !matches->cost))) {
         set_err(err, errlen,
                 "matches must be whole (n >= 0 and, when n > 0, the "
                 "x1, y1, x2, y2 and cost arrays)");
@@ -316,9 +315,7 @@ matchcl_estimate_matches(const struct matchcl_matches *matches,
     /* The point buffer is plain-allocated: a failure here is this
      * call's own MATCHCL_ENOMEM, and the fit below enters its own
      * frame. */
-    pts = matches->n
-              ? malloc((size_t)matches->n * 4 * sizeof(*pts))
-              : NULL;
+    pts = matches->n ? malloc((size_t)matches->n * 4 * sizeof(*pts)) : NULL;
     if (matches->n && !pts) {
         set_err(err, errlen, "out of memory (%d points)", matches->n);
         return MATCHCL_ENOMEM;

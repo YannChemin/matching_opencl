@@ -64,82 +64,81 @@ struct globals {
 
 static void usage(FILE *f)
 {
-    fputs(
-        "Usage: matchcl [options] match A B\n"
-        "       matchcl [options] dense A B\n"
-        "       matchcl [options] estimate A B\n"
-        "       matchcl [options] info\n"
-        "       matchcl [options] fetch [matcher]\n"
-        "       matchcl [options] selftest\n"
-        "\n"
-        "Match two images with the learned matchers (RoMa, RoMa v2's\n"
-        "refiners, Efficient LoFTR, MatchAnything, DISK + AdaLAM) on an\n"
-        "OpenCL device. A is the image to co-register, B the reference;\n"
-        "the matches map A onto B, in cells of both images.\n"
-        "\n"
-        "Commands:\n"
-        "  match A B        the matches, as JSON, NPZ or CSV (-o, by the\n"
-        "                   extension; CSV on stdout without -o, JSON\n"
-        "                   with --json)\n"
-        "  dense A B        the dense shift field, as GeoTIFFs in A's\n"
-        "                   georeferencing: <base>_dx.tif, _dy.tif,\n"
-        "                   _certainty.tif and _sd.tif where the matcher\n"
-        "                   gives one (default base: A's name)\n"
-        "  estimate A B     match, then fit a transform (the model, the\n"
-        "                   inliers, the RMSE, the plausibility, and the\n"
-        "                   mapping when both images are georeferenced)\n"
-        "  info             versions, ABI, devices, weights per matcher\n"
-        "  fetch [matcher]  download the missing weights (all matchers\n"
-        "                   without a name; the opt-in ones are never\n"
-        "                   downloaded)\n"
-        "  selftest         the golden tests in the shipped data folder\n"
-        "\n"
-        "Model and device:\n"
-        "  -m, --matcher NAME   roma_v2ref (default), roma, eloftr,\n"
-        "                       matchanything, matchanything_roma, disk\n"
-        "  -d, --device SPEC    auto (default), gpu or cpu; also\n"
-        "                       $MATCHCL_DEVICE\n"
-        "      --platform NAME  platform name substring (rusticl, PoCL)\n"
-        "  -p, --profile P      auto|cpu|igpu|dgpu|egpu (default auto)\n"
-        "      --precision P    fp32 (default) or fp16 weight storage\n"
-        "      --no-metamonitor do not write the MetaMonitor slot\n"
-        "\n"
-        "Run options (match, dense, estimate):\n"
-        "      --tile N         tile side in cells (default 1024)\n"
-        "      --overlap N      tile overlap in cells (default 0)\n"
-        "      --certainty X    keep matches of at least this certainty\n"
-        "      --num N          sample N matches by certainty (all)\n"
-        "      --seed N         the sample's seed\n"
-        "      --max-cycle X    drop matches over X cells of cycle error\n"
-        "                       (Roma family only)\n"
-        "      --window N       keep matches within N cells of the\n"
-        "                       whole-image shift (0: the whole of B)\n"
-        "      --dedup-radius N merge radius across tiles (default\n"
-        "                       max(2, overlap/8), off without overlap)\n"
-        "\n"
-        "Estimate options (estimate):\n"
-        "      --model M        similarity|affine (default)|homography|\n"
-        "                       poly2|poly3\n"
-        "      --method M       ransac|magsac|gcransac|superansac\n"
-        "                       (default)\n"
-        "      --threshold X    the inlier residual, in map units when\n"
-        "                       both images are georeferenced (default\n"
-        "                       3 cells)\n"
-        "      --confidence X   the estimator's confidence (0.99)\n"
-        "\n"
-        "Output and folders:\n"
-        "  -o, --output PATH    the matches to PATH (.json, .npz, .csv);\n"
-        "                       for dense, the raster base name\n"
-        "      --json           machine-readable output on stdout\n"
-        "  -q, --quiet          no messages\n"
-        "  -v, --verbose        detail and debugging messages\n"
-        "      --offline        fetch: never download\n"
-        "      --dir DIR        selftest: the data folder (default\n"
-        "                       $MATCHCL_SELFTEST, else\n"
-        "                       /usr/share/matchcl/selftest)\n"
-        "  -h, --help           this text\n"
-        "      --version        the versions\n",
-        f);
+    fputs("Usage: matchcl [options] match A B\n"
+          "       matchcl [options] dense A B\n"
+          "       matchcl [options] estimate A B\n"
+          "       matchcl [options] info\n"
+          "       matchcl [options] fetch [matcher]\n"
+          "       matchcl [options] selftest\n"
+          "\n"
+          "Match two images with the learned matchers (RoMa, RoMa v2's\n"
+          "refiners, Efficient LoFTR, MatchAnything, DISK + AdaLAM) on an\n"
+          "OpenCL device. A is the image to co-register, B the reference;\n"
+          "the matches map A onto B, in cells of both images.\n"
+          "\n"
+          "Commands:\n"
+          "  match A B        the matches, as JSON, NPZ or CSV (-o, by the\n"
+          "                   extension; CSV on stdout without -o, JSON\n"
+          "                   with --json)\n"
+          "  dense A B        the dense shift field, as GeoTIFFs in A's\n"
+          "                   georeferencing: <base>_dx.tif, _dy.tif,\n"
+          "                   _certainty.tif and _sd.tif where the matcher\n"
+          "                   gives one (default base: A's name)\n"
+          "  estimate A B     match, then fit a transform (the model, the\n"
+          "                   inliers, the RMSE, the plausibility, and the\n"
+          "                   mapping when both images are georeferenced)\n"
+          "  info             versions, ABI, devices, weights per matcher\n"
+          "  fetch [matcher]  download the missing weights (all matchers\n"
+          "                   without a name; the opt-in ones are never\n"
+          "                   downloaded)\n"
+          "  selftest         the golden tests in the shipped data folder\n"
+          "\n"
+          "Model and device:\n"
+          "  -m, --matcher NAME   roma_v2ref (default), roma, eloftr,\n"
+          "                       matchanything, matchanything_roma, disk\n"
+          "  -d, --device SPEC    auto (default), gpu or cpu; also\n"
+          "                       $MATCHCL_DEVICE\n"
+          "      --platform NAME  platform name substring (rusticl, PoCL)\n"
+          "  -p, --profile P      auto|cpu|igpu|dgpu|egpu (default auto)\n"
+          "      --precision P    fp32 (default) or fp16 weight storage\n"
+          "      --no-metamonitor do not write the MetaMonitor slot\n"
+          "\n"
+          "Run options (match, dense, estimate):\n"
+          "      --tile N         tile side in cells (default 1024)\n"
+          "      --overlap N      tile overlap in cells (default 0)\n"
+          "      --certainty X    keep matches of at least this certainty\n"
+          "      --num N          sample N matches by certainty (all)\n"
+          "      --seed N         the sample's seed\n"
+          "      --max-cycle X    drop matches over X cells of cycle error\n"
+          "                       (Roma family only)\n"
+          "      --window N       keep matches within N cells of the\n"
+          "                       whole-image shift (0: the whole of B)\n"
+          "      --dedup-radius N merge radius across tiles (default\n"
+          "                       max(2, overlap/8), off without overlap)\n"
+          "\n"
+          "Estimate options (estimate):\n"
+          "      --model M        similarity|affine (default)|homography|\n"
+          "                       poly2|poly3\n"
+          "      --method M       ransac|magsac|gcransac|superansac\n"
+          "                       (default)\n"
+          "      --threshold X    the inlier residual, in map units when\n"
+          "                       both images are georeferenced (default\n"
+          "                       3 cells)\n"
+          "      --confidence X   the estimator's confidence (0.99)\n"
+          "\n"
+          "Output and folders:\n"
+          "  -o, --output PATH    the matches to PATH (.json, .npz, .csv);\n"
+          "                       for dense, the raster base name\n"
+          "      --json           machine-readable output on stdout\n"
+          "  -q, --quiet          no messages\n"
+          "  -v, --verbose        detail and debugging messages\n"
+          "      --offline        fetch: never download\n"
+          "      --dir DIR        selftest: the data folder (default\n"
+          "                       $MATCHCL_SELFTEST, else\n"
+          "                       /usr/share/matchcl/selftest)\n"
+          "  -h, --help           this text\n"
+          "      --version        the versions\n",
+          f);
 }
 
 /* ---- small helpers ------------------------------------------------------ */
@@ -383,8 +382,8 @@ static int read_image(const char *path, struct matchcl_image *img,
             if (GDALGetMaskFlags(rb[i]) == GMF_ALL_VALID)
                 continue;
             mb = GDALGetMaskBand(rb[i]);
-            if (GDALRasterIO(mb, GF_Read, 0, y, w, 1, mrow, w, 1, GDT_Byte,
-                             0, 0) != CE_None) {
+            if (GDALRasterIO(mb, GF_Read, 0, y, w, 1, mrow, w, 1, GDT_Byte, 0,
+                             0) != CE_None) {
                 asprintf(err, "%s: mask read error: %s", path,
                          CPLGetLastErrorMsg());
                 rc = MATCHCL_EIO;
@@ -467,10 +466,10 @@ static int read_image(const char *path, struct matchcl_image *img,
             }
         }
         for (b = 0; b < nband; b++) {
-            vlo[b] = hist_percentile(hist + (size_t)b * MC_NBINS, total,
-                                     min[b], max[b], 2);
-            vhi[b] = hist_percentile(hist + (size_t)b * MC_NBINS, total,
-                                     min[b], max[b], 98);
+            vlo[b] = hist_percentile(hist + (size_t)b * MC_NBINS, total, min[b],
+                                     max[b], 2);
+            vhi[b] = hist_percentile(hist + (size_t)b * MC_NBINS, total, min[b],
+                                     max[b], 98);
             if (!(vhi[b] > vlo[b])) {
                 vlo[b] = min[b];
                 vhi[b] = max[b];
@@ -505,13 +504,13 @@ static int read_image(const char *path, struct matchcl_image *img,
             if (!vmask[p])
                 continue;
             for (b = 0; b < nband; b++) {
-                double v = vhi[b] > vlo[b]
-                               ? (rows[b][x] - vlo[b]) / (vhi[b] - vlo[b]) *
-                                     255.0
-                               : 0.0;
+                double v = vhi[b] > vlo[b] ? (rows[b][x] - vlo[b]) /
+                                                 (vhi[b] - vlo[b]) * 255.0
+                                           : 0.0;
 
-                out[p * nband + b] =
-                    v <= 0.0 ? 0 : v >= 255.0 ? 255 : (unsigned char)(v + 0.5);
+                out[p * nband + b] = v <= 0.0     ? 0
+                                     : v >= 255.0 ? 255
+                                                  : (unsigned char)(v + 0.5);
             }
         }
     }
@@ -666,9 +665,8 @@ static int write_field_tiff(const char *path, const struct matchcl_field *f,
     if (geo->wkt)
         GDALSetProjection(ds, geo->wkt);
     GDALSetDescription(GDALGetRasterBand(ds, 1), desc);
-    if (GDALRasterIO(GDALGetRasterBand(ds, 1), GF_Write, 0, 0, f->cols,
-                     f->rows, data, f->cols, f->rows, GDT_Float32, 0,
-                     0) != CE_None) {
+    if (GDALRasterIO(GDALGetRasterBand(ds, 1), GF_Write, 0, 0, f->cols, f->rows,
+                     data, f->cols, f->rows, GDT_Float32, 0, 0) != CE_None) {
         snprintf(err, errlen, "%s: write error: %s", path,
                  CPLGetLastErrorMsg());
         GDALClose(ds);
@@ -746,7 +744,8 @@ static int write_json_stdout(const struct matchcl_matches *m)
     return ferror(stdout) ? MATCHCL_EIO : MATCHCL_OK;
 }
 
-/* ---- the context, the matcher, the options -------------------------------- */
+/* ---- the context, the matcher, the options --------------------------------
+ */
 
 static struct matchcl_ctx *build_ctx(const struct globals *g, char *err,
                                      size_t errlen)
@@ -786,8 +785,7 @@ static matchcl_matcher *load_matcher(const struct globals *g,
                                      enum matchcl_matcher *kind, char *err,
                                      size_t errlen)
 {
-    int k = g->matcher ? matchcl_matcher_parse(g->matcher)
-                       : MATCHCL_ROMA_V2REF;
+    int k = g->matcher ? matchcl_matcher_parse(g->matcher) : MATCHCL_ROMA_V2REF;
     matchcl_matcher *m;
 
     if (k < 0) {
@@ -827,7 +825,8 @@ static void build_match_opts(const struct globals *g,
         mo->max_cycle = g->max_cycle;
 }
 
-/* ---- match ---------------------------------------------------------------- */
+/* ---- match ----------------------------------------------------------------
+ */
 
 static int cmd_match(const struct globals *g, int npos, char **pos)
 {
@@ -938,7 +937,8 @@ out:
     return rc == MATCHCL_OK ? 0 : 1;
 }
 
-/* ---- dense ------------------------------------------------------------------ */
+/* ---- dense ------------------------------------------------------------------
+ */
 
 static int cmd_dense(const struct globals *g, int npos, char **pos)
 {
@@ -1028,8 +1028,9 @@ static int cmd_dense(const struct globals *g, int npos, char **pos)
             sy += field->dy[i];
         }
     if (n_cert)
-        warnf(g, "matchcl: %d confident cells of %d, mean shift (%.2f, %.2f) "
-                 "cells",
+        warnf(g,
+              "matchcl: %d confident cells of %d, mean shift (%.2f, %.2f) "
+              "cells",
               n_cert, field->rows * field->cols, sx / n_cert, sy / n_cert);
     else
         warnf(g, "matchcl: no confident cell of %d", field->rows * field->cols);
@@ -1050,7 +1051,8 @@ out:
     return rc == MATCHCL_OK ? 0 : 1;
 }
 
-/* ---- estimate --------------------------------------------------------------- */
+/* ---- estimate ---------------------------------------------------------------
+ */
 
 static int cmd_estimate(const struct globals *g, int npos, char **pos)
 {
@@ -1075,8 +1077,7 @@ static int cmd_estimate(const struct globals *g, int npos, char **pos)
         return 2;
     }
     model_i = g->model ? matchcl_model_parse(g->model) : MATCHCL_AFFINE;
-    method_i = g->method ? matchcl_method_parse(g->method)
-                         : MATCHCL_SUPERANSAC;
+    method_i = g->method ? matchcl_method_parse(g->method) : MATCHCL_SUPERANSAC;
     if (model_i < 0) {
         fprintf(stderr, "matchcl: unknown model <%s>\n", g->model);
         return 2;
@@ -1201,8 +1202,7 @@ static int cmd_estimate(const struct globals *g, int npos, char **pos)
             if (est->inlier[i])
                 rmse += est->residual[i] * est->residual[i];
     rmse = est->ok && est->ninliers ? sqrt(rmse / est->ninliers) : NAN;
-    cx = map_mode ? geoA.gt[0] + A.cols * 0.5 * geoA.gt[1]
-                  : A.cols * 0.5;
+    cx = map_mode ? geoA.gt[0] + A.cols * 0.5 * geoA.gt[1] : A.cols * 0.5;
     cy = map_mode ? geoA.gt[3] + A.rows * 0.5 * geoA.gt[5] : A.rows * 0.5;
 
     if (g->json) {
@@ -1211,8 +1211,8 @@ static int cmd_estimate(const struct globals *g, int npos, char **pos)
         printf(",\"device\":");
         json_str(stdout, matchcl_ctx_device_name(ctx));
         printf(",\"n\":%d,\"inliers\":%d,\"model\":", est->n, est->ninliers);
-        json_str(stdout, matchcl_model_name(est->ok ? est->model.type
-                                                    : eo.model));
+        json_str(stdout,
+                 matchcl_model_name(est->ok ? est->model.type : eo.model));
         printf(",\"method\":");
         json_str(stdout, matchcl_method_name(eo.method));
         printf(",\"rmse\":%.9g,\"rmse_units\":%s,\"plausible\":%s", rmse,
@@ -1245,8 +1245,8 @@ static int cmd_estimate(const struct globals *g, int npos, char **pos)
         if (!est->ok)
             printf("no plausible model was found\n");
         else {
-            const double *gtA = map_mode ? geoA.gt
-                                         : (double[]){0, 1, 0, 0, 0, 1};
+            const double *gtA =
+                map_mode ? geoA.gt : (double[]){0, 1, 0, 0, 0, 1};
             double X, Y;
 
             if (map_mode)
@@ -1287,7 +1287,8 @@ out:
     return rc == MATCHCL_OK ? 0 : 1;
 }
 
-/* ---- info --------------------------------------------------------------------- */
+/* ---- info
+ * --------------------------------------------------------------------- */
 
 /* What each matcher gives, as the manual's table: only the Roma family
  * gives a dense field, with a predicted standard deviation and a cycle
@@ -1331,8 +1332,7 @@ static int cmd_info(const struct globals *g)
             printf(",\"platform\":");
             json_str(stdout, matchcl_ctx_platform_name(ctx));
             printf(",\"profile\":");
-            json_str(stdout,
-                     matchcl_profile_name(matchcl_ctx_profile(ctx)));
+            json_str(stdout, matchcl_profile_name(matchcl_ctx_profile(ctx)));
             printf(",\"reason\":");
             json_str(stdout, matchcl_ctx_profile_reason(ctx));
             printf("}");
@@ -1368,11 +1368,9 @@ static int cmd_info(const struct globals *g)
                 printf("%s{\"path\":", j ? "," : "");
                 json_str(stdout, wi[j].path);
                 printf(",\"state\":%s,\"size\":%lld}",
-                       wi[j].state == MATCHCL_W_PRESENT
-                           ? "\"present\""
-                           : wi[j].state == MATCHCL_W_MISSING
-                               ? "\"missing\""
-                               : "\"opt-in\"",
+                       wi[j].state == MATCHCL_W_PRESENT   ? "\"present\""
+                       : wi[j].state == MATCHCL_W_MISSING ? "\"missing\""
+                                                          : "\"opt-in\"",
                        wi[j].size);
             }
             printf("]}");
@@ -1382,16 +1380,16 @@ static int cmd_info(const struct globals *g)
     else {
         printf("matchcl %s (ABI %d)\n", matchcl_version(),
                matchcl_abi_version());
-        printf("models: %s\n", models[0] ? models : "(no HOME, no "
-               "MATCHCL_MODELS)");
+        printf("models: %s\n", models[0] ? models
+                                         : "(no HOME, no "
+                                           "MATCHCL_MODELS)");
         printf("opencl devices: %d\n", ndev);
         for (i = 0; i < ndev; i++)
             printf("  %d: %s [%s]%s\n", i, devs[i].name, devs[i].platform,
                    devs[i].is_gpu ? "" : " (cpu)");
         if (ctx)
             printf("device: %s [%s], profile %s (%s)\n",
-                   matchcl_ctx_device_name(ctx),
-                   matchcl_ctx_platform_name(ctx),
+                   matchcl_ctx_device_name(ctx), matchcl_ctx_platform_name(ctx),
                    matchcl_profile_name(matchcl_ctx_profile(ctx)),
                    matchcl_ctx_profile_reason(ctx));
         else
@@ -1402,9 +1400,8 @@ static int cmd_info(const struct globals *g)
             int nw = matchcl_weights_count((enum matchcl_matcher)k);
             int present = 0, j;
 
-            if (nw < 0 ||
-                matchcl_weights_status((enum matchcl_matcher)k, wi, nw) !=
-                    MATCHCL_OK)
+            if (nw < 0 || matchcl_weights_status((enum matchcl_matcher)k, wi,
+                                                 nw) != MATCHCL_OK)
                 continue;
             for (j = 0; j < nw; j++)
                 present += wi[j].state == MATCHCL_W_PRESENT;
@@ -1419,7 +1416,8 @@ static int cmd_info(const struct globals *g)
     return 0;
 }
 
-/* ---- fetch --------------------------------------------------------------------- */
+/* ---- fetch
+ * --------------------------------------------------------------------- */
 
 static int cmd_fetch(const struct globals *g, int npos, char **pos)
 {
@@ -1446,8 +1444,7 @@ static int cmd_fetch(const struct globals *g, int npos, char **pos)
             /* Fetching everything: the opt-in matcher is reported, not
              * failed (the library already said where to put its
              * weights). */
-            warnf(g, "matchcl: %s: opt-in weights missing (see NOTICE)",
-                  name);
+            warnf(g, "matchcl: %s: opt-in weights missing (see NOTICE)", name);
         else {
             fprintf(stderr, "matchcl: %s: fetch failed (code %d)\n", name, r);
             rc = 1;
@@ -1456,7 +1453,8 @@ static int cmd_fetch(const struct globals *g, int npos, char **pos)
     return rc;
 }
 
-/* ---- selftest ------------------------------------------------------------------- */
+/* ---- selftest
+ * ------------------------------------------------------------------- */
 
 /* The golden tests of the shipped data folder: the versions and the
  * weights table always; the synthetic pair matched against itself, and
@@ -1579,8 +1577,7 @@ static int cmd_selftest(const struct globals *g)
                 snprintf(path, sizeof(path), "%s/matches.npz", tmpdir);
                 if (matchcl_write_npz(matches, path, err, sizeof(err)) !=
                     MATCHCL_OK) {
-                    fprintf(stderr, "selftest: FAIL the NPZ writer: %s\n",
-                            err);
+                    fprintf(stderr, "selftest: FAIL the NPZ writer: %s\n", err);
                     failed++;
                 }
                 printf("selftest: ok synthetic self match (%d matches, "
@@ -1631,8 +1628,7 @@ static int cmd_selftest(const struct globals *g)
         }
         if (read_image(qry, &A, &geoA, &bufA, &vA, &e) != MATCHCL_OK ||
             read_image(ref, &B, &geoB, &bufB, &vB, &e) != MATCHCL_OK) {
-            fprintf(stderr, "selftest: FAIL reading the s2_ream pair: %s\n",
-                    e);
+            fprintf(stderr, "selftest: FAIL reading the s2_ream pair: %s\n", e);
             free(e);
             failed++;
             goto s2_done;
@@ -1680,7 +1676,8 @@ static int cmd_selftest(const struct globals *g)
     return failed ? 1 : 0;
 }
 
-/* ---- main ------------------------------------------------------------------------ */
+/* ---- main
+ * ------------------------------------------------------------------------ */
 
 enum {
     O_PLATFORM = 1000,

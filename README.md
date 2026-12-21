@@ -7,13 +7,16 @@ robust estimators (RANSAC, MAGSAC++, Graph-Cut RANSAC, SuperANSAC),
 moved out of GRASS into a library with a C header, a command and a
 Python module. No PyTorch, CUDA or Python at run time.
 
-| Matcher | Kind | Network |
-|---|---|---|
-| `roma_v2ref` (default) | dense | RoMa (DINOv2 ViT-L/14 + VGG19-BN) down to 1/8, then RoMa v2's refiners |
-| `roma` | dense | RoMa outdoor with its own refiners |
-| `eloftr` | semi-dense | Efficient LoFTR |
-| `matchanything` | semi-dense, cross-modal | Efficient LoFTR graph with MatchAnything's weights |
-| `disk` | sparse | DISK keypoints + descriptors, matched and filtered by AdaLAM |
+| Matcher | Kind | Network | Code licence | Weight licence |
+|---|---|---|---|---|
+| `roma_v2ref` (default) | dense | RoMa (DINOv2 ViT-L/14 + VGG19-BN) down to 1/8, then RoMa v2's refiners | MIT | Meta DINOv2 agreement (DINOv2 backbone); RoMa v2's refiners MIT (its DINOv3 backbone not used) |
+| `roma` | dense | RoMa outdoor with its own refiners | MIT | Meta DINOv2 agreement |
+| `eloftr` | semi-dense | Efficient LoFTR | Apache 2.0 (the last Apache version; upstream moved to a Project Registration License) | same |
+| `matchanything` | semi-dense, cross-modal | Efficient LoFTR graph with MatchAnything's weights | Apache 2.0 (graph) | MatchAnything's Efficient LoFTR weights (zju-community conversion, Apache 2.0 on the model card), downloaded |
+| `matchanything_roma` | dense, cross-modal | RoMa graph with MatchAnything's weights | MIT (graph) | `matchanything_roma.ckpt`: Project Registration License, **opt-in** (never downloaded; NOTICE, TODO Section 7) |
+| `disk` | sparse | DISK keypoints + descriptors, matched and filtered by AdaLAM | Apache 2.0 (DISK, AdaLAM/kornia) | same |
+
+The full notices are in `NOTICE`.
 
 Weights are looked up in `$MATCHCL_MODELS/<matcher>/`, then the addon's
 variables (`ROMA_MODELS_DIR`, `ROMAV2_MODELS_DIR`, `ELOFTR_MODELS_DIR`,
@@ -67,8 +70,18 @@ Work in progress; TODO.md is the authoritative work plan.
   similarity/affine/homography), the inlier mask, residuals, weights
   and leave-one-out residuals; the five merge-0 goldens replay to the
   addon's kept counts, labels and residuals exactly; see `doc/p5.md`.
-- P6..P12 to come — the full C API, CLI, Python module, packaging,
-  geovision integration.
+- **P6** done — interfaces: the C API (`include/matchcl.h`: context,
+  matcher, image, run, estimate and writer calls, progress and log
+  callbacks, MetaMonitor by default), the `matchcl` command (match,
+  dense, estimate, info, fetch, selftest — GDAL for the rasters, the
+  library stays format-free), the Python module `python/matchcl.py`
+  (ctypes over the same API, numpy arrays by pointer, `matchcl.Error`,
+  context managers) with its pytest suite (30 tests on the golden
+  dumps), and the packaging (pkg-config + CMake config, three consumer
+  projects verified); see `doc/p6.md`, `doc/matchcl.1`,
+  `doc/libmatchcl.3`.
+- P7..P12 to come — selftest, performance, the Debian packages, the
+  licence gate, the addon link, geovision (TODO.md).
 
 ## Build
 
@@ -89,6 +102,52 @@ needed at run time:
 `ops_check` takes `[device [platform [profile [precision]]]]` (P3);
 `MATCHCL_PROFILE_KERNELS=1 ./build/ops_bench` benchmarks the kernel
 variants on the real matcher shapes (mains power, see `doc/p3.md`).
+
+The Python module's suite (needs the library built, numpy and pytest;
+the device tests skip without a device or weights):
+
+    cd python && python3 -m pytest tests -q
+
+## Use
+
+The command (from the build folder, or installed):
+
+    matchcl info                          # devices, profiles, weights
+    matchcl match A B -o matches.npz      # the matches (JSON, NPZ, CSV)
+    matchcl dense A B -m roma_v2ref       # the shift field, GeoTIFFs
+    matchcl estimate A B --model affine   # + the fitted transform
+    matchcl selftest                      # the golden tests
+
+The C API (`doc/libmatchcl.3` has a full example):
+
+```c
+struct matchcl_ctx_options co;
+matchcl_ctx_options_default(&co);
+struct matchcl_ctx *ctx = matchcl_ctx_create(&co, err, sizeof(err));
+matchcl_matcher *m = NULL;
+matchcl_matcher_load(ctx, MATCHCL_ROMA_V2REF, NULL, &m, err, sizeof(err));
+/* matchcl_image_from_array(a, MATCHCL_U8, ...), ... for b, then: */
+struct matchcl_matches *matches = NULL;
+matchcl_match(m, &ia, &ib, NULL, &matches, err, sizeof(err));
+struct matchcl_estimate *est = NULL;
+matchcl_estimate_matches(matches, NULL, &est, err, sizeof(err));
+/* est->ok, est->ninliers, est->residual, matchcl_model_apply(...) */
+matchcl_write_json(matches, "matches.json", err, sizeof(err));
+```
+
+The Python module (`python/matchcl.py`, ctypes over the same API; the
+library is found with `find_library("matchcl")` or `$MATCHCL_LIBRARY`):
+
+```python
+import matchcl
+
+with matchcl.Context() as ctx:
+    matcher = ctx.load("roma_v2ref")
+    with matcher.match(a, b, window=64) as matches:   # numpy images
+        est = matchcl.estimate(matches, model="affine",
+                               method="superansac", threshold=3.0)
+        print(est.ninliers, est.rmse, est.plausible(128, 128))
+```
 
 ## Licence
 

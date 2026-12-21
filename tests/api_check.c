@@ -25,7 +25,7 @@
 
 static int failures;
 
-#define CHECK(cond, ...)                                                        \
+#define CHECK(cond, ...)                                                       \
     do {                                                                       \
         if (!(cond)) {                                                         \
             failures++;                                                        \
@@ -70,8 +70,8 @@ static void test_parses(void)
     CHECK(matchcl_precision_parse("FP16") == MATCHCL_FP16, "FP16 parse");
     CHECK(matchcl_precision_parse("bogus") < 0, "unknown precision fails");
     CHECK(matchcl_precision_name(MATCHCL_FP16) &&
-          matchcl_precision_parse(matchcl_precision_name(MATCHCL_FP16)) ==
-              MATCHCL_FP16,
+              matchcl_precision_parse(matchcl_precision_name(MATCHCL_FP16)) ==
+                  MATCHCL_FP16,
           "precision round trip");
 
     for (i = 0; i < MATCHCL_NMATCHERS; i++) {
@@ -142,7 +142,7 @@ static void test_images(void)
                                    err, sizeof(err)) == MATCHCL_OK,
           "f32 image: %s", err);
     CHECK(!img.owned && img.data == data && img.valid == valid &&
-          img.stride == 14,
+              img.stride == 14,
           "f32 image must reference the caller's buffer");
     CHECK(img.rows == 2 && img.cols == 4 && img.bands == 3, "image geometry");
     matchcl_image_free(&img); /* referenced: frees nothing */
@@ -160,8 +160,8 @@ static void test_images(void)
 
         for (r = 0; r < 2 * 14; r++)
             u8[r] = (unsigned char)(r * 7);
-        CHECK(matchcl_image_from_array(u8, MATCHCL_U8, 1, 2, 4, 14, valid,
-                                       &img, err, sizeof(err)) == MATCHCL_OK,
+        CHECK(matchcl_image_from_array(u8, MATCHCL_U8, 1, 2, 4, 14, valid, &img,
+                                       err, sizeof(err)) == MATCHCL_OK,
               "u8 image: %s", err);
         CHECK(img.owned && img.stride == 4 && img.bands == 1,
               "u8 image must be converted to tight f32");
@@ -207,8 +207,8 @@ static void test_images(void)
                                    err, sizeof(err)) == MATCHCL_EINVAL,
           "data must not be NULL");
     CHECK(matchcl_image_from_array(data, (enum matchcl_dtype)99, 3, 2, 4, 12,
-                                   NULL, &img, err, sizeof(err)) ==
-              MATCHCL_EINVAL,
+                                   NULL, &img, err,
+                                   sizeof(err)) == MATCHCL_EINVAL,
           "unknown dtype must fail");
     matchcl_image_free(NULL); /* must not crash */
 }
@@ -274,12 +274,12 @@ static void test_estimate_matches(void)
 
     /* The rejections. */
     CHECK(matchcl_estimate_matches(NULL, NULL, &est, err, sizeof(err)) ==
-          MATCHCL_EINVAL,
+              MATCHCL_EINVAL,
           "NULL matches must fail");
     ms.n = 3;
     ms.x2 = NULL; /* not whole */
     CHECK(matchcl_estimate_matches(&ms, &eo, &est, err, sizeof(err)) ==
-          MATCHCL_EINVAL,
+              MATCHCL_EINVAL,
           "incomplete matches must fail");
     free(x1);
 }
@@ -338,8 +338,7 @@ static void test_ctx(void)
     CHECK(matchcl_ctx_profile(a) > MATCHCL_PROFILE_AUTO &&
               matchcl_ctx_profile(a) < MATCHCL_PROFILE_MAX,
           "profile %d out of range", matchcl_ctx_profile(a));
-    CHECK(matchcl_ctx_profile_reason(a) &&
-              *matchcl_ctx_profile_reason(a),
+    CHECK(matchcl_ctx_profile_reason(a) && *matchcl_ctx_profile_reason(a),
           "profile reason");
 
     /* Two contexts in one process: the second gets its own device. */
@@ -525,10 +524,10 @@ static void test_matcher_and_run(const char *json_dir)
     /* The texture pair, three bands (grey replicated), referenced. */
     make_texture(A1, B1);
     for (i = 0; i < TEX * TEX; i++) {
-        a3[3 * (size_t)i + 0] = a3[3 * (size_t)i + 1] =
-            a3[3 * (size_t)i + 2] = A1[i];
-        b3[3 * (size_t)i + 0] = b3[3 * (size_t)i + 1] =
-            b3[3 * (size_t)i + 2] = B1[i];
+        a3[3 * (size_t)i + 0] = a3[3 * (size_t)i + 1] = a3[3 * (size_t)i + 2] =
+            A1[i];
+        b3[3 * (size_t)i + 0] = b3[3 * (size_t)i + 1] = b3[3 * (size_t)i + 2] =
+            B1[i];
     }
     CHECK(matchcl_image_from_array(a3, MATCHCL_F32, 3, TEX, TEX,
                                    (size_t)TEX * 3, NULL, &A, err,
@@ -571,8 +570,8 @@ static void test_matcher_and_run(const char *json_dir)
                   "median shift (%f, %f), expected (%d, %d)", (double)mdx,
                   (double)mdy, SHIFT_X, SHIFT_Y);
             CHECK(within * 2 >= matches->n,
-                  "only %d of %d matches within 1.5 cells of the shift",
-                  within, matches->n);
+                  "only %d of %d matches within 1.5 cells of the shift", within,
+                  matches->n);
             if (info.has_sd)
                 CHECK(matches->sd != NULL, "roma family must carry sd");
             CHECK(matches->cycle == NULL,
@@ -591,11 +590,10 @@ static void test_matcher_and_run(const char *json_dir)
                 double X, Y;
 
                 CHECK(est->ok, "the run's matches must fit");
-                CHECK(est->ninliers >= matches->n / 2,
-                      "only %d of %d inliers", est->ninliers, est->n);
-                if (est->ok &&
-                    matchcl_model_apply(&est->model, 256.0, 256.0, &X, &Y) ==
-                        MATCHCL_OK)
+                CHECK(est->ninliers >= matches->n / 2, "only %d of %d inliers",
+                      est->ninliers, est->n);
+                if (est->ok && matchcl_model_apply(&est->model, 256.0, 256.0,
+                                                   &X, &Y) == MATCHCL_OK)
                     CHECK(fabs(X - (256.0 + SHIFT_X)) < 2.0 &&
                               fabs(Y - (256.0 + SHIFT_Y)) < 2.0,
                           "fit maps (256, 256) to (%f, %f), expected (%f, "
@@ -672,8 +670,8 @@ static void test_matcher_and_run(const char *json_dir)
         if (field) {
             int within = 0, total = 0;
 
-            CHECK(field->rows == TEX && field->cols == TEX,
-                  "field is %d x %d", field->rows, field->cols);
+            CHECK(field->rows == TEX && field->cols == TEX, "field is %d x %d",
+                  field->rows, field->cols);
             for (i = 0; i < field->rows * field->cols; i++) {
                 CHECK(field->cert[i] >= 0.0f && field->cert[i] <= 1.0f,
                       "cert %f out of 0..1", field->cert[i]);
@@ -692,8 +690,8 @@ static void test_matcher_and_run(const char *json_dir)
                           "a cell with certainty must carry a shift");
             }
             CHECK(total > 0 && within * 2 >= total,
-                  "dense: only %d of %d confident cells within 2 cells",
-                  within, total);
+                  "dense: only %d of %d confident cells within 2 cells", within,
+                  total);
             matchcl_field_free(field);
             field = NULL;
         }
@@ -721,26 +719,25 @@ static void test_matcher_and_run(const char *json_dir)
               d.overlap, d.num, d.certainty, d.window, d.max_cycle, d.seed,
               d.dedup_radius);
         mo.num = -1;
-        CHECK(matchcl_match(matcher, &A, &B, &mo, &matches, err,
-                            sizeof(err)) == MATCHCL_EINVAL,
+        CHECK(matchcl_match(matcher, &A, &B, &mo, &matches, err, sizeof(err)) ==
+                  MATCHCL_EINVAL,
               "negative num must fail");
         mo = d;
         mo.overlap = 600; /* >= half the rounded tile */
-        CHECK(matchcl_match(matcher, &A, &B, &mo, &matches, err,
-                            sizeof(err)) == MATCHCL_EINVAL,
+        CHECK(matchcl_match(matcher, &A, &B, &mo, &matches, err, sizeof(err)) ==
+                  MATCHCL_EINVAL,
               "huge overlap must fail");
     }
     CHECK(matchcl_match(NULL, &A, &B, NULL, &matches, err, sizeof(err)) ==
-          MATCHCL_EINVAL,
+              MATCHCL_EINVAL,
           "NULL matcher must fail");
     {
         /* The two images must be the same size. */
         static float sm[64 * 64 * 3];
         struct matchcl_image small;
 
-        CHECK(matchcl_image_from_array(sm, MATCHCL_F32, 3, 64, 64, 64 * 3,
-                                       NULL, &small, err, sizeof(err)) ==
-                  MATCHCL_OK,
+        CHECK(matchcl_image_from_array(sm, MATCHCL_F32, 3, 64, 64, 64 * 3, NULL,
+                                       &small, err, sizeof(err)) == MATCHCL_OK,
               "small image: %s", err);
         CHECK(matchcl_match(matcher, &A, &small, NULL, &matches, err,
                             sizeof(err)) == MATCHCL_EINVAL,

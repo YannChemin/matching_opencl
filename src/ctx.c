@@ -68,7 +68,8 @@ struct matchcl_ctx *matchcl_ctx_create(const struct matchcl_ctx_options *opts,
 
     matchcl_ctx_options_default(&def);
     o = opts ? opts : &def;
-    if (o->profile < MATCHCL_PROFILE_AUTO || o->profile > MATCHCL_PROFILE_EGPU) {
+    if (o->profile < MATCHCL_PROFILE_AUTO ||
+        o->profile > MATCHCL_PROFILE_EGPU) {
         if (err && errlen)
             snprintf(err, errlen, "profile= is not a device profile");
         return NULL;
@@ -225,29 +226,30 @@ int matchcl_precision_parse(const char *s)
 
 const char *matchcl_precision_name(int precision)
 {
-    return precision == MATCHCL_FP32
-               ? "fp32"
-               : precision == MATCHCL_FP16 ? "fp16" : "unknown";
+    return precision == MATCHCL_FP32   ? "fp32"
+           : precision == MATCHCL_FP16 ? "fp16"
+                                       : "unknown";
 }
 
 /* One device's name and platform into an entry. */
-static void dev_fill(cl_device_id d, const char *plat, struct matchcl_device *out)
+static void dev_fill(cl_device_id d, const char *plat,
+                     struct matchcl_device *out)
 {
     char name[256];
     size_t len = 0;
     cl_device_type ty = 0;
 
     name[0] = '\0';
-    if (clGetDeviceInfo(d, CL_DEVICE_NAME, 0, NULL, &len) == CL_SUCCESS && len &&
-        len <= sizeof(name))
+    if (clGetDeviceInfo(d, CL_DEVICE_NAME, 0, NULL, &len) == CL_SUCCESS &&
+        len && len <= sizeof(name))
         clGetDeviceInfo(d, CL_DEVICE_NAME, len, name, NULL);
     if (!name[0])
         snprintf(name, sizeof(name), "(unknown device)");
     snprintf(out->name, sizeof(out->name), "%s", name);
     snprintf(out->platform, sizeof(out->platform), "%s", plat);
     clGetDeviceInfo(d, CL_DEVICE_TYPE, sizeof(ty), &ty, NULL);
-    out->is_gpu = (ty & CL_DEVICE_TYPE_GPU) != 0 ||
-                  ty == CL_DEVICE_TYPE_ACCELERATOR;
+    out->is_gpu =
+        (ty & CL_DEVICE_TYPE_GPU) != 0 || ty == CL_DEVICE_TYPE_ACCELERATOR;
 }
 
 int matchcl_list_devices(struct matchcl_device *out, int max, char *err,

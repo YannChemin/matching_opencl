@@ -267,3 +267,42 @@ residuals exactly. All pass; the test matrix and the machine's `sscanf`
 `%g` quirk (a bare `%g` converts as for a `float`, this glibc 2.41 --
 use `%lf`; it cost one debugging round and is recorded in `doc/p5.md`)
 are in `doc/p5.md`.
+
+## P6: interfaces (2026-12-21)
+
+No file copied out: the CLI (`cli/matchcl.c`) and the Python module
+(`python/matchcl.py`) are new code over the public API. Three pieces
+of the CLI mirror the addon (state at commit `3832275d`, the table
+above) and must follow it if it changes:
+
+- **the normalisation** (`read_image`) mirrors the addon's `image.c`
+  exactly, `hist_percentile` included (image.c:61): bands read as
+  float64, validity the AND of every band's mask and finiteness,
+  per-band min/max over the valid cells, 0..255 pass-through, else a
+  65536-bin histogram at the 2/98 percentiles (constant band: min/max
+  with a debug note), quantise to u8, invalid cells zero. The first
+  end-to-end run matched nothing until this was in place (raw UInt16
+  201..4708 went in near-black); after it, the CLI's match counts
+  equal the addon's pre-merge counts exactly on s2_ream (disk 377,
+  roma_v2ref 609). At P11 the addon keeps its own `image.c` (it owns
+  the raster I/O); a change there means a change here.
+- **the estimate's map-unit fit** mirrors the addon's `map_coords`
+  and its region-fit parameters (main.c): same-CRS detection,
+  `threshold = 3 * cell`, `spacing = 8 * cell`, `gc_radius = 20 *
+  cell`, the RMSE of the inliers, the plausibility at A's centre, the
+  corner mapping. The cell-mode fallback (no CRS) uses the library's
+  standalone defaults.
+- **the dense rasters** mirror the addon's output semantics: Float32
+  GeoTIFFs in A's georeferencing, `dx * gt[1]` / `dy * gt[5]`,
+  certainty as-is, `sd * sqrt(|gt[1] * gt[5]|)` in map units, the
+  standard deviation only for `roma_v2ref` (the addon's `has_sd`:
+  plain roma gives none), NaN where there is no match.
+
+The Python module's pytest suite replays the addon's golden points
+tables (`tests/golden/addon_*/points.csv`): the addon's
+`region_model` defaults to none, so the goldens' `inlier` column is
+the per-tile fit over the pre-merge points; the suite fits the merged
+table and asks for agreement >= 0.7 -- the four s2_ream matchers whose
+tables are the pre-merge points reproduce the addon's fit exactly
+(agreement 1.0000, RMSE equal to 4 decimals), the two merged tables
+agree at 0.99. Details in `doc/p6.md`.

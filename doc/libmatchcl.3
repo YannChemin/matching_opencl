@@ -1,0 +1,209 @@
+.\" SPDX-License-Identifier: Unlicense
+.TH LIBMATCHCL 3 "December 2026" "matchcl 0.1.0" "Library Functions"
+.SH NAME
+libmatchcl \- learned image matching and robust estimation on OpenCL devices
+.SH SYNOPSIS
+.nf
+.B #include <matchcl.h>
+.PP
+.B "struct matchcl_ctx *matchcl_ctx_create(const struct matchcl_ctx_options *o,"
+.B "                   char *err, size_t errlen);"
+.B "int matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,"
+.B "        const struct matchcl_matcher_options *o, matchcl_matcher **m,"
+.B "        char *err, size_t errlen);"
+.B "int matchcl_image_from_array(const void *data, enum matchcl_dtype dtype,"
+.B "    int bands, int rows, int cols, size_t stride, const unsigned char *valid,"
+.B "    struct matchcl_image *img, char *err, size_t errlen);"
+.B "int matchcl_match(matchcl_matcher *m, const struct matchcl_image *A,"
+.B "    const struct matchcl_image *B, const struct matchcl_match_options *o,"
+.B "    struct matchcl_matches **matches, char *err, size_t errlen);"
+.B "int matchcl_estimate_matches(const struct matchcl_matches *matches,"
+.B "    const struct matchcl_estimate_options *o, struct matchcl_estimate **est,"
+.B "    char *err, size_t errlen);"
+.B "int matchcl_write_json(const struct matchcl_matches *matches,"
+.B "    const char *path, char *err, size_t errlen);"
+.PP
+Compile and link with
+.IR "pkg-config \-\-cflags \-\-libs matchcl" ,
+or in CMake with
+.BR find_package(matchcl)
+and the target
+.BR matchcl::matchcl .
+.fi
+.SH DESCRIPTION
+.B libmatchcl
+matches two images on any OpenCL 1.2 device with the learned matchers of
+the GRASS addon
+.BR i.coregistration.opencl :
+RoMa (dense; the default
+.B MATCHCL_ROMA_V2REF
+adds RoMa v2's refiners), Efficient LoFTR (semi-dense), MatchAnything
+(semi-dense, cross-modal), DISK (sparse keypoints and descriptors,
+filtered by AdaLAM), and fits robust transformations (RANSAC, MAGSAC++,
+Graph-Cut RANSAC, SuperANSAC) over the matches. It reads the original
+checkpoints directly; no PyTorch, CUDA or Python at run time. The
+library keeps no global state (two contexts in one process work), never
+calls
+.BR exit ()
+and never prints: errors come back as negative
+.B MATCHCL_E*
+codes with the message in the caller's buffer.
+.PP
+The context options select the device, the profile
+.RB ( cpu ,
+.BR igpu ,
+.BR dgpu ,
+.BR egpu
+or automatic), the weight precision (fp32 or fp16 storage) and the
+.B \fIprogress\fR
+and
+.B \fIlog\fR
+callbacks. Each long call (the context build, a matcher load, a match,
+a dense run) reports progress as one rising fraction 0..1 with a stage
+name; by default the context also reports to a MetaMonitor slot, off
+with
+.BR opts.metamonitor = 0 .
+.PP
+.B matchcl_image_from_array
+takes a buffer as an image: rows x cols cells of 1 or 3 bands, pixel-
+interleaved.
+.B MATCHCL_F32
+buffers (floats in 0..1) are referenced, not copied, when the stride is
+at least cols * bands;
+.B MATCHCL_U8
+and
+.B MATCHCL_U16
+are converted into a buffer the image owns (divided by 255 and 65535).
+The validity mask (rows * cols bytes, 0 where there is no data) is
+referenced, not owned. The run calls need both images the same size; a
+1-band image stands for grey and is replicated to R = G = B at tile
+preparation.
+.PP
+.B matchcl_match
+tiles the images (the addon's tiling, duplicates merged), matches tile
+by tile, filters (certainty, cycle error, search window) and samples
+(by certainty). The matches are in cells of the two images:
+(x1, y1) in A, (x2, y2) in B, cost (lower is better), and the predicted
+standard deviation and cycle error where the matcher gives them.
+.B matchcl_dense
+returns the whole shift field instead (the Roma family only), NaN where
+there is no match.
+.PP
+.B matchcl_estimate
+fits a model to flat points (x, y, X, Y doubles) with an optional PROSAC
+cost ranking;
+.B matchcl_estimate_matches
+is the same over a run's matches (their points and costs). The options'
+.B threshold
+(the largest inlier residual, in the data units of the points) has no
+default: only the caller knows it. A fit that finds no plausible model
+is a result, not an error:
+.B MATCHCL_OK
+with
+.B est->ok = 0
+and every point an outlier.
+.B matchcl_model_apply
+maps a point through a transform (an estimate's
+.B inverse
+applies through the same call),
+.B matchcl_model_plausible
+is the plausibility predicate (orientation and scale bound).
+.PP
+.B matchcl_weights_status
+reports the state of a matcher's weight files (present, missing, opt-in)
+at the paths the library resolves:
+.BR $MATCHCL_MODELS/ <matcher>/,
+then the addon's variables, then
+.BR $HOME/models/ <matcher>/ .
+.B matchcl_weights_fetch
+downloads the missing files (size and sha256 checked); it never
+downloads the opt-in
+.BR matchanything_roma
+checkpoint, and refuses to download anything when
+.B offline
+is set or
+.B MATCHCL_OFFLINE=1
+is in the environment.
+.PP
+.B matchcl_abi_version
+returns the binary interface version
+.RB ( MATCHCL_ABI_VERSION ,
+equal to the library SOVERSION). The header documents every function
+and structure.
+.SH EXAMPLE
+.nf
+#include <stdio.h>
+#include <string.h>
+#include <matchcl.h>
+
+/* Match two 8-bit images held in memory and write the matches. */
+int main(int argc, char **argv)
+{
+    char err[512];
+    unsigned char a[256 * 256], b[256 * 256]; /* the caller's pixels */
+    struct matchcl_ctx_options co;
+    struct matchcl_matcher_options mo;
+    struct matchcl_match_options o;
+    matchcl_matcher *m = NULL; /* the typedef, not a struct tag */
+    struct matchcl_matches *matches = NULL;
+    struct matchcl_image ia = {0}, ib = {0};
+    struct matchcl_ctx *ctx;
+    int rc;
+
+    (void)argc;
+    matchcl_ctx_options_default(&co);
+    ctx = matchcl_ctx_create(&co, err, sizeof(err));
+    if (!ctx) { fprintf(stderr, "%s\\n", err); return 1; }
+
+    matchcl_matcher_options_default(&mo);
+    rc = matchcl_matcher_load(ctx, MATCHCL_DISK, &mo, &m, err, sizeof(err));
+    if (!rc)
+        rc = matchcl_image_from_array(a, MATCHCL_U8, 1, 256, 256, 256, NULL,
+                                      &ia, err, sizeof(err));
+    if (!rc)
+        rc = matchcl_image_from_array(b, MATCHCL_U8, 1, 256, 256, 256, NULL,
+                                      &ib, err, sizeof(err));
+    if (rc) {
+        fprintf(stderr, "%s\\n", err);
+        goto done;
+    }
+
+    matchcl_match_options_default(&o);
+    rc = matchcl_match(m, &ia, &ib, &o, &matches, err, sizeof(err));
+    if (!rc && argv[1])
+        rc = matchcl_write_json(matches, argv[1], err, sizeof(err));
+    if (rc)
+        fprintf(stderr, "%s\\n", err);
+    else
+        printf("%d matches\\n", matches->n);
+
+done:
+    matchcl_matches_free(matches);
+    matchcl_image_free(&ia); /* a no-op on a failed conversion */
+    matchcl_image_free(&ib);
+    matchcl_matcher_free(m);
+    matchcl_ctx_destroy(ctx);
+    return rc ? 1 : 0;
+}
+.fi
+.SH ENVIRONMENT
+.TP
+.B MATCHCL_MODELS
+The central weights folder.
+.TP
+.BR ROMA_MODELS_DIR ", " ROMAV2_MODELS_DIR ", " ELOFTR_MODELS_DIR ", " MATCHANYTHING_MODELS_DIR ", " DISK_MODELS_DIR
+The addon's weights folders, looked up after
+.BR MATCHCL_MODELS .
+.TP
+.B MATCHCL_DEVICE
+The device used when the context options name none.
+.TP
+.B MATCHCL_OFFLINE=1
+.BR matchcl_weights_fetch :
+a missing file is an error, never a download.
+.SH SEE ALSO
+.BR matchcl (1)
+.PP
+The Python module
+.B matchcl
+(python/matchcl.py) wraps this library with ctypes.

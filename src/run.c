@@ -57,7 +57,7 @@ struct run_state {
     float *img1, *img2;     /* 3 x H x W, zero padded */
     unsigned char *v1, *v2; /* the tile's validity, packed h x w */
     int H, W;
-    struct match_list ml; /* the run's matches, in region pixels */
+    struct match_list ml;         /* the run's matches, in region pixels */
     float *fdx, *fdy, *fce, *fsd; /* the tile's dense field */
     float *sw, *swc, *sx, *sy, *ss;
 };
@@ -176,8 +176,8 @@ static int bad_overlap(const struct matchcl_match_options *o, int multiple,
  * h x w validity: the addon's tile_input(), with the 1-band grey
  * replicated to R = G = B. */
 static void fill_tile(const struct matchcl_image *img, float *out,
-                      unsigned char *valid, int x0, int y0, int w, int h,
-                      int H, int W)
+                      unsigned char *valid, int x0, int y0, int w, int h, int H,
+                      int W)
 {
     size_t plane = (size_t)H * W;
     int x, y, b;
@@ -191,9 +191,8 @@ static void fill_tile(const struct matchcl_image *img, float *out,
             size_t o = (size_t)y * W + x;
 
             valid[(size_t)y * w + x] =
-                img->valid
-                    ? img->valid[(size_t)(y0 + y) * img->cols + x0 + x]
-                    : 1;
+                img->valid ? img->valid[(size_t)(y0 + y) * img->cols + x0 + x]
+                           : 1;
             for (b = 0; b < 3; b++)
                 out[b * plane + o] =
                     src[(size_t)x * img->bands + (img->bands == 1 ? 0 : b)];
@@ -283,9 +282,8 @@ static int survives(const struct match *m,
         return 0;
     if (o->max_cycle > 0 && !(m->cycle <= (float)o->max_cycle))
         return 0;
-    if (o->window > 0 &&
-        (fabs(m->x2 - m->x1) > (double)o->window ||
-         fabs(m->y2 - m->y1) > (double)o->window))
+    if (o->window > 0 && (fabs(m->x2 - m->x1) > (double)o->window ||
+                          fabs(m->y2 - m->y1) > (double)o->window))
         return 0;
     return 1;
 }
@@ -388,8 +386,9 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
             float *cost = mc_calloc((size_t)keep, sizeof(*cost));
             float *sd =
                 w->m.has_sd ? mc_calloc((size_t)keep, sizeof(*sd)) : NULL;
-            float *cycle =
-                o->max_cycle > 0 ? mc_calloc((size_t)keep, sizeof(*cycle)) : NULL;
+            float *cycle = o->max_cycle > 0
+                               ? mc_calloc((size_t)keep, sizeof(*cycle))
+                               : NULL;
             int k = 0;
 
             for (i = 0; i < rs->ml.n; i++) {
@@ -430,7 +429,8 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
                 ty2 = mc_calloc((size_t)n_out, sizeof(*ty2));
                 tcost = mc_calloc((size_t)n_out, sizeof(*tcost));
                 tsd = sd ? mc_calloc((size_t)n_out, sizeof(*tsd)) : NULL;
-                tcycle = cycle ? mc_calloc((size_t)n_out, sizeof(*tcycle)) : NULL;
+                tcycle =
+                    cycle ? mc_calloc((size_t)n_out, sizeof(*tcycle)) : NULL;
                 for (i = 0; i < n_out; i++) {
                     int j = idx[i];
 
@@ -579,8 +579,9 @@ int matchcl_dense(matchcl_matcher *matcher, const struct matchcl_image *A,
     }
     *out = NULL;
     if (!w->dense) {
-        set_err(err, errlen, "<%s> gives no dense field (only the Roma "
-                             "family does)",
+        set_err(err, errlen,
+                "<%s> gives no dense field (only the Roma "
+                "family does)",
                 w->m.name);
         return MATCHCL_EINVAL;
     }

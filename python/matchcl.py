@@ -242,10 +242,19 @@ class _Image(ctypes.Structure):
     ]
 
 
+# The library's weights info holds a PATH_MAX-wide path, and PATH_MAX
+# is platform-dependent (4096 on glibc, 1024 on macOS), so the field
+# is sized from this platform's own answer.
+try:
+    _PATH_MAX = os.pathconf("/", "PC_PATH_MAX")
+except (OSError, ValueError, AttributeError):
+    _PATH_MAX = 4096
+
+
 class _WeightsInfo(ctypes.Structure):
     _fields_ = [
-        ("path", ctypes.c_char * 4096),  # PATH_MAX
-        ("state", ctypes.c_int),
+        ("path", ctypes.c_char * _PATH_MAX),
+        ("state", ctypes.c_int),  # enum matchcl_weights_state
         ("size", ctypes.c_longlong),
     ]
 
@@ -647,27 +656,57 @@ class Estimate:
         return float(np.sqrt(np.mean(r * r)))
 
     def apply(self, x, y):
-        """Map (x, y) of the image through the model: (X, Y)."""
-        X, Y = ctypes.c_double(), ctypes.c_double()
+        """Map (x, y) of the image through the model: (X, Y). Scalars
+        give scalars back, arrays give arrays."""
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        scalar = x.ndim == 0 and y.ndim == 0
+        xf = np.atleast_1d(x).ravel()
+        yf = np.atleast_1d(y).ravel()
+        if xf.shape != yf.shape:
+            raise Error(EINVAL, "x and y must have the same shape")
+        X = np.empty(xf.shape)
+        Y = np.empty(yf.shape)
         err = _errbuf(256)
-        rc = _lib.matchcl_model_apply(ctypes.byref(self._transform),
-                                      float(x), float(y),
-                                      ctypes.byref(X), ctypes.byref(Y))
-        _check(rc, err)
-        return X.value, Y.value
+        for i in range(xf.size):
+            xx, yy = ctypes.c_double(), ctypes.c_double()
+            rc = _lib.matchcl_model_apply(
+                ctypes.byref(self._transform), xf[i], yf[i],
+                ctypes.byref(xx), ctypes.byref(yy))
+            _check(rc, err)
+            X[i] = xx.value
+            Y[i] = yy.value
+        if scalar:
+            return float(X[0]), float(Y[0])
+        return X, Y
 
     def apply_inverse(self, x, y):
         """Map (X, Y) of the reference back through the inverse model
-        (when it has one): (x, y)."""
+        (when it has one): (x, y). Scalars give scalars back, arrays
+        give arrays."""
         if not self.has_inverse:
             raise Error(EINVAL, "the model has no inverse")
-        X, Y = ctypes.c_double(), ctypes.c_double()
+        x = np.asarray(x, dtype=np.float64)
+        y = np.asarray(y, dtype=np.float64)
+        scalar = x.ndim == 0 and y.ndim == 0
+        xf = np.atleast_1d(x).ravel()
+        yf = np.atleast_1d(y).ravel()
+        if xf.shape != yf.shape:
+            raise Error(EINVAL, "x and y must have the same shape")
+        X = np.empty(xf.shape)
+        Y = np.empty(yf.shape)
         err = _errbuf(256)
-        rc = _lib.matchcl_model_apply(ctypes.byref(self._inverse),
-                                      float(x), float(y),
-                                      ctypes.byref(X), ctypes.byref(Y))
-        _check(rc, err)
-        return X.value, Y.value
+        for i in range(xf.size):
+            xx, yy = ctypes.c_double(), ctypes.c_double()
+            rc = _lib.matchcl_model_apply(
+                ctypes.byref(self._inverse), xf[i], yf[i],
+                ctypes.byref(xx), ctypes.byref(yy))
+            _check(rc, err)
+            X[i] = xx.value
+            Y[i] = yy.value
+        if scalar:
+            return float(X[0]), float(Y[0])
+        return X, Y
 
     def plausible(self, x, y, bound=2.0):
         """Whether the model is plausible at (x, y): its Jacobian there
@@ -881,7 +920,7 @@ _LOG_FN = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_int,
 class Matcher:
     """A loaded matcher: match(a, b, ...) and dense(a, b) over numpy
     images. The matcher holds its context alive; freed by close() and
-    by __del__ as a backstop."""
+    by __del__ as a backstop. Close a matcher before its context."""
 
     def __init__(self, ctx, name, min_cert=0.0, features=0, threshold=0.0):
         self._ctx = ctx  # keep the context alive

@@ -322,8 +322,7 @@ struct matchcl_ctx_options {
     int metamonitor;
 };
 
-MATCHCL_EXPORT void
-matchcl_ctx_options_default(struct matchcl_ctx_options *o);
+MATCHCL_EXPORT void matchcl_ctx_options_default(struct matchcl_ctx_options *o);
 
 /* A session on one device: the OpenCL backend and its kernel cache, the
  * callbacks and the MetaMonitor slot. Two contexts in one process each
@@ -338,10 +337,14 @@ MATCHCL_EXPORT void matchcl_ctx_destroy(struct matchcl_ctx *ctx);
 
 /* The device of a context: its name, its platform, the profile it runs
  * at and why that profile was chosen. */
-MATCHCL_EXPORT const char *matchcl_ctx_device_name(const struct matchcl_ctx *ctx);
-MATCHCL_EXPORT const char *matchcl_ctx_platform_name(const struct matchcl_ctx *ctx);
-MATCHCL_EXPORT enum matchcl_profile matchcl_ctx_profile(const struct matchcl_ctx *ctx);
-MATCHCL_EXPORT const char *matchcl_ctx_profile_reason(const struct matchcl_ctx *ctx);
+MATCHCL_EXPORT const char *
+matchcl_ctx_device_name(const struct matchcl_ctx *ctx);
+MATCHCL_EXPORT const char *
+matchcl_ctx_platform_name(const struct matchcl_ctx *ctx);
+MATCHCL_EXPORT enum matchcl_profile
+matchcl_ctx_profile(const struct matchcl_ctx *ctx);
+MATCHCL_EXPORT const char *
+matchcl_ctx_profile_reason(const struct matchcl_ctx *ctx);
 
 /* Name of a profile ("auto", "cpu", "igpu", "dgpu", "egpu"), and the
  * profile of a name, -1 if unknown. */
@@ -403,8 +406,8 @@ MATCHCL_EXPORT int matchcl_image_from_array(const void *data,
                                             enum matchcl_dtype dtype, int bands,
                                             int rows, int cols, size_t stride,
                                             const unsigned char *valid,
-                                            struct matchcl_image *img, char *err,
-                                            size_t errlen);
+                                            struct matchcl_image *img,
+                                            char *err, size_t errlen);
 
 /* Release what matchcl_image_from_array converted (owned images). */
 MATCHCL_EXPORT void matchcl_image_free(struct matchcl_image *img);
@@ -450,11 +453,10 @@ struct matchcl_matcher_info {
  * The first run on a matcher fixes its tile geometry (the work buffers
  * are allocated once, as in the addon): a later run with another tile
  * size fails with a message saying to load the matcher again. */
-MATCHCL_EXPORT int matchcl_matcher_load(struct matchcl_ctx *ctx,
-                                        enum matchcl_matcher kind,
-                                        const struct matchcl_matcher_options *opts,
-                                        matchcl_matcher **matcher, char *err,
-                                        size_t errlen);
+MATCHCL_EXPORT int
+matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,
+                     const struct matchcl_matcher_options *opts,
+                     matchcl_matcher **matcher, char *err, size_t errlen);
 
 MATCHCL_EXPORT void matchcl_matcher_free(matchcl_matcher *matcher);
 
@@ -498,7 +500,8 @@ struct matchcl_match_options {
     int dedup_radius;
 };
 
-MATCHCL_EXPORT void matchcl_match_options_default(struct matchcl_match_options *o);
+MATCHCL_EXPORT void
+matchcl_match_options_default(struct matchcl_match_options *o);
 
 /* The matches of a run, in cells of the two images: (x1, y1) in A (the
  * image to co-register), (x2, y2) in B (the reference), cost (lower is
@@ -558,10 +561,11 @@ MATCHCL_EXPORT void matchcl_field_free(struct matchcl_field *field);
 /* matchcl_estimate over the matches of a run: the points (x1, y1, x2,
  * y2) map A onto B, the costs rank them for PROSAC. A fit that finds no
  * plausible model is a result (MATCHCL_OK, est->ok = 0). */
-MATCHCL_EXPORT int matchcl_estimate_matches(const struct matchcl_matches *matches,
-                                            const struct matchcl_estimate_options *opts,
-                                            struct matchcl_estimate **est, char *err,
-                                            size_t errlen);
+MATCHCL_EXPORT int
+matchcl_estimate_matches(const struct matchcl_matches *matches,
+                         const struct matchcl_estimate_options *opts,
+                         struct matchcl_estimate **est, char *err,
+                         size_t errlen);
 
 /* ---- Writers (P6) ---------------------------------------------------- */
 
@@ -570,13 +574,15 @@ MATCHCL_EXPORT int matchcl_estimate_matches(const struct matchcl_matches *matche
  * gave them. The command's dense GeoTIFF writer lives in the command
  * (it needs GDAL); the library writes JSON and NPZ only. */
 MATCHCL_EXPORT int matchcl_write_json(const struct matchcl_matches *matches,
-                                      const char *path, char *err, size_t errlen);
+                                      const char *path, char *err,
+                                      size_t errlen);
 
 /* The matches as a NumPy archive (stored entries, one .npy per array:
  * x1, y1, x2, y2, cost, and sd and cycle when present), readable by
  * numpy.load(). */
 MATCHCL_EXPORT int matchcl_write_npz(const struct matchcl_matches *matches,
-                                     const char *path, char *err, size_t errlen);
+                                     const char *path, char *err,
+                                     size_t errlen);
 
 #if defined(__cplusplus)
 }

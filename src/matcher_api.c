@@ -36,9 +36,9 @@
 
 void matchcl_matcher_options_default(struct matchcl_matcher_options *o)
 {
-    o->min_cert = 0;    /* the addon's 0.5 */
-    o->features = 0;    /* the addon's 2048 */
-    o->threshold = 0;   /* the addon's 0 */
+    o->min_cert = 0;  /* the addon's 0.5 */
+    o->features = 0;  /* the addon's 2048 */
+    o->threshold = 0; /* the addon's 0 */
 }
 
 /* The weight files a matcher opens, in order, out of its full file
@@ -190,10 +190,10 @@ int matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,
         }
         if (st == MATCHCL_W_OPTIN) {
             code = MATCHCL_EOPTIN;
-            mc_fatal(_(
-                "the weights of <%s> (%s) are not downloaded automatically: "
-                "read their licence (NOTICE, and the manual), then put the "
-                "file at <%s>"),
+            mc_fatal(
+                _("the weights of <%s> (%s) are not downloaded automatically: "
+                  "read their licence (NOTICE, and the manual), then put the "
+                  "file at <%s>"),
                 name, need[i]->name, paths[i]);
         }
     }
@@ -212,8 +212,9 @@ int matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,
         min_cert = min_cert_opt > 0 ? min_cert_opt : ROMA_MIN_CERT;
         matcher_roma_create(&w->m, &ctx->ops, &fs->pf, &fs->dino,
                             v2 ? &fs->v2r : NULL, name, 1 /* RoMa's
-                                ImageNet normalisation */, ROMA_SPACING,
-                            min_cert);
+                                ImageNet normalisation */
+                            ,
+                            ROMA_SPACING, min_cert);
         pth_close(&fs->dino);
         if (v2)
             pth_close(&fs->v2r);

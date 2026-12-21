@@ -1,0 +1,361 @@
+.\" SPDX-License-Identifier: Unlicense
+.TH MATCHCL 1 "December 2026" "matchcl 0.1.0" "User Commands"
+.SH NAME
+matchcl \- match two images with learned matchers on OpenCL devices
+.SH SYNOPSIS
+.B matchcl
+[\fIoptions\fR]
+.B match
+.I A
+.I B
+.br
+.B matchcl
+[\fIoptions\fR]
+.B dense
+.I A
+.I B
+.br
+.B matchcl
+[\fIoptions\fR]
+.B estimate
+.I A
+.I B
+.br
+.B matchcl
+[\fIoptions\fR]
+.B info
+.br
+.B matchcl
+[\fIoptions\fR]
+.B fetch
+[\fImatcher\fR]
+.br
+.B matchcl
+[\fIoptions\fR]
+.B selftest
+.br
+.B matchcl \-\-version
+.SH DESCRIPTION
+.B matchcl
+matches image
+.I A
+onto image
+.I B
+with the learned matchers of the GRASS addon
+.BR i.coregistration.opencl :
+RoMa (a DINOv2 ViT-L/14 backbone, dense, the default through its RoMa v2
+refiners, matcher
+.BR roma_v2ref ),
+RoMa outdoor, Efficient LoFTR (semi-dense), MatchAnything (semi-dense,
+cross-modal) and DISK (sparse keypoints and descriptors, filtered by
+AdaLAM), on any OpenCL 1.2 device: a GPU (Intel NEO, Mesa rusticl, ROCm)
+or a CPU through PoCL. It reads the original checkpoints directly;
+neither Python nor PyTorch is needed.
+.PP
+The matches map
+.I A
+onto
+.I B
+in cells of both images. A
+.B match
+writes them as JSON, NPZ or CSV; a
+.B dense
+writes the whole shift field as GeoTIFFs in
+.IR A 's
+georeferencing; an
+.B estimate
+matches and then fits a transformation (similarity, affine, homography,
+poly2, poly3) with a robust method (RANSAC, MAGSAC++, Graph-Cut RANSAC,
+SuperANSAC), reporting the model, the inliers, the RMSE, the
+plausibility and, when both images are georeferenced in one CRS, the
+mapping between the two.
+.PP
+An image is any raster GDAL reads (GeoTIFF, JPEG, PNG, ...). Bands of
+any pixel type are read, masked cells left out, and the values
+contrast-stretched the way the addon does it (a 2/98 percentile
+stretch when the bands do not lie in 0..255), so a UInt16 or Float32
+raster matches like an 8-bit one.
+.PP
+The weights live in
+.BR $MATCHCL_MODELS/ <matcher>/,
+then the addon's variables
+.RB ( ROMA_MODELS_DIR ,
+.BR ROMAV2_MODELS_DIR ,
+.BR ELOFTR_MODELS_DIR ,
+.BR MATCHANYTHING_MODELS_DIR ,
+.BR DISK_MODELS_DIR ),
+then
+.BR $HOME/models/ <matcher>/;
+.B fetch
+downloads the missing files (size and sha256 checked), except the
+opt-in
+.B matchanything_roma
+checkpoint, whose licence forbids downloading it (see
+.BR NOTICE ).
+.SH COMMANDS
+.TP
+.B match \fIA\fR \fIB\fR
+The matches. CSV on stdout without
+.BR \-o ,
+the library JSON on stdout with
+.BR \-\-json ,
+else the file
+.B \-o
+names, by its extension:
+.BR .json ,
+.BR .npz ,
+.BR .csv
+(anything else is CSV). The CSV header is
+.BR x1,y1,x2,y2,cost ,
+plus
+.B sd
+and
+.B cycle
+where the matcher gives them.
+.TP
+.B dense \fIA\fR \fIB\fR
+The dense shift field, as GeoTIFFs in
+.IR A 's
+georeferencing (Float32, DEFLATE, tiled):
+.IR base _dx.tif,
+.IR base _dy.tif
+(the shift to
+.IB B
+in map units),
+.IR base _certainty.tif
+(0..1) and, for
+.BR roma_v2ref ,
+.IR base _sd.tif
+(the standard deviation in map units). The base is
+.BR \-o ,
+else
+.IR A 's
+name. Cells with no match are NaN with certainty 0.
+.TP
+.B estimate \fIA\fR \fIB\fR
+Match, then fit: the model, the inlier count, the RMSE of the inliers,
+the plausibility at
+.IR A 's
+centre, the CRS pair, and the mapping of
+.IR A 's
+four corners. When both images are georeferenced in one CRS the fit
+runs in map units (the threshold in map units, the sampling and graph-cut
+radii scaled by the cell); else it runs in cells.
+.TP
+.B info
+The version, the ABI, the OpenCL devices with their profiles, and the
+weights state of every matcher. With
+.BR \-\-json ,
+the machine-readable form on stdout.
+.TP
+.B fetch [\fImatcher\fR]
+Download the missing weights of one matcher, or of every matcher
+without a name. Never downloads the opt-in
+.BR matchanything_roma .
+With
+.BR \-\-offline ,
+a missing file is an error instead (also
+.BR MATCHCL_OFFLINE=1 ).
+.TP
+.B selftest
+The golden tests in the data folder
+.RB ( \-\-dir ,
+else
+.BR $MATCHCL_SELFTEST ,
+else
+.BR /usr/share/matchcl/selftest ):
+each
+.B pairs/<name>
+folder holds
+.BR pair.json ,
+.B query.tif
+and
+.BR reference.tif .
+The version line always passes; the
+.B synthetic
+pair is matched against itself and judged (the matches near the
+identity, then an estimate and the writers); a pair whose weights or
+device are missing skips with a message.
+.SH OPTIONS
+.SS Model and device
+.TP
+.BR \-m ", " \-\-matcher " \fINAME\fR"
+.BR roma_v2ref
+(default),
+.BR roma ,
+.BR eloftr ,
+.BR matchanything ,
+.BR matchanything_roma ,
+.BR disk .
+.TP
+.BR \-d ", " \-\-device " \fISPEC\fR"
+.B auto
+(default),
+.B gpu
+or
+.BR cpu ;
+also
+.BR $MATCHCL_DEVICE .
+.TP
+.B \-\-platform " \fINAME\fR"
+A platform name substring, to stay on one OpenCL platform
+.RB ( rusticl ,
+.BR PoCL ).
+.TP
+.BR \-p ", " \-\-profile " \fBauto\fR|\fBcpu\fR|\fBigpu\fR|\fBdgpu\fR|\fBegpu\fR"
+The device profile, which selects the matrix-product kernels and the
+buffer strategy;
+.B auto
+detects it and reports the choice and the reason with
+.BR \-v .
+Every profile gives the same result; only the speed differs.
+.TP
+.B \-\-precision " \fBfp32\fR|\fBfp16\fR"
+Weight storage:
+.B fp16
+halves the Linear weights' memory and the bytes their matrix products
+read (arithmetic stays fp32).
+.TP
+.B \-\-no\-metamonitor
+Do not write the MetaMonitor slot (progress is reported there by
+default while the command runs).
+.SS Run options (match, dense, estimate)
+.TP
+.B \-\-tile " \fIN\fR"
+Tile side in cells (default 1024).
+.TP
+.B \-\-overlap " \fIN\fR"
+Tile overlap in cells (default 0).
+.TP
+.B \-\-certainty " \fIX\fR"
+Keep the matches of at least this certainty (default: all).
+.TP
+.B \-\-num " \fIN\fR"
+Sample
+.I N
+matches by certainty (default: all).
+.TP
+.B \-\-seed " \fIN\fR"
+The sample's seed (default 0), so a sample repeats.
+.TP
+.B \-\-max\-cycle " \fIX\fR"
+Drop the matches whose cycle error exceeds
+.I X
+cells (Roma family only; default: keep all).
+.TP
+.B \-\-window " \fIN\fR"
+Keep the matches whose shift lies within
+.I N
+cells of the whole-image shift (default 0: the whole of
+.IR B ).
+.TP
+.B \-\-dedup\-radius " \fIN\fR"
+The merge radius across tiles (default max(2, overlap/8); off without
+overlap).
+.SS Estimate options (estimate)
+.TP
+.B \-\-model " \fBM\fR"
+.BR similarity ,
+.B affine
+(default),
+.BR homography ,
+.BR poly2 ,
+.BR poly3 .
+.TP
+.B \-\-method " \fBM\fR"
+.BR ransac ,
+.BR magsac ,
+.BR gcransac ,
+.B superansac
+(default).
+.TP
+.B \-\-threshold " \fIX\fR"
+The largest inlier residual, in map units when both images are
+georeferenced in one CRS, else in cells (default: 3 cells).
+.TP
+.B \-\-confidence " \fIX\fR"
+The estimator's confidence (default 0.99).
+.SS Output and folders
+.TP
+.BR \-o ", " \-\-output " \fIPATH\fR"
+The matches to
+.I PATH
+.RB ( .json ,
+.BR .npz ,
+.BR .csv );
+for
+.BR dense ,
+the raster base name.
+.TP
+.B \-\-json
+Machine-readable output on stdout
+.RB ( info ).
+.TP
+.BR \-q ", " \-\-quiet
+No messages and no progress.
+.TP
+.BR \-v ", " \-\-verbose
+Detail and debugging messages (the device, the profile and its reason,
+the stages).
+.TP
+.B \-\-offline
+.BR fetch :
+never download.
+.TP
+.B \-\-dir " \fIDIR\fR"
+.BR selftest :
+the data folder.
+.TP
+.B \-\-version
+Print the version and the ABI, then exit.
+.TP
+.BR \-h ", " \-\-help
+Print the options.
+.SH ENVIRONMENT
+.TP
+.B MATCHCL_MODELS
+The central weights folder
+.RB ( $MATCHCL_MODELS/ <matcher>/
+is looked up first).
+.TP
+.BR ROMA_MODELS_DIR ", " ROMAV2_MODELS_DIR ", " ELOFTR_MODELS_DIR ", " MATCHANYTHING_MODELS_DIR ", " DISK_MODELS_DIR
+The addon's weights folders, looked up after
+.BR MATCHCL_MODELS .
+.TP
+.B MATCHCL_DEVICE
+The default device.
+.TP
+.B MATCHCL_OFFLINE=1
+.BR fetch :
+a missing file is an error, never a download.
+.TP
+.B MATCHCL_SELFTEST
+The default selftest data folder.
+.TP
+.B METAMONITOR_SPOOL
+Progress is written to a MetaMonitor slot (one JSON file per run) in
+this directory (default
+.BR $XDG_RUNTIME_DIR/metamonitor/slots )
+if it exists.
+.SH EXIT STATUS
+0 on success, 1 if the model, an image, a device or an output failed,
+2 on a usage error.
+.SH EXAMPLES
+.nf
+matchcl match query.tif reference.tif \-o matches.npz
+matchcl \-m disk \-\-window 32 match a.tif b.tif > matches.csv
+matchcl \-\-json info
+matchcl dense query.tif reference.tif \-m roma_v2ref \-o shift
+matchcl estimate query.tif reference.tif \-\-model affine \-\-method superansac
+matchcl fetch disk
+matchcl selftest \-\-dir tests/golden
+.fi
+.SH SEE ALSO
+.BR libmatchcl.3 ,
+.BR clinfo (1),
+.BR gdalinfo (1)
+.PP
+The addon this command comes from:
+.BR i.coregistration.opencl ;
+the matchers and their licences:
+.BR NOTICE .

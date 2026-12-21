@@ -53,7 +53,8 @@ static double elem(const void *data, enum matchcl_dtype dtype, size_t i)
 int matchcl_image_from_array(const void *data, enum matchcl_dtype dtype,
                              int bands, int rows, int cols, size_t stride,
                              const unsigned char *valid,
-                             struct matchcl_image *img, char *err, size_t errlen)
+                             struct matchcl_image *img, char *err,
+                             size_t errlen)
 {
     size_t tight = (size_t)cols * (size_t)bands;
     size_t r;
