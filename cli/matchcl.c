@@ -1463,12 +1463,17 @@ static int cmd_fetch(const struct globals *g, int npos, char **pos)
  * goldens in expected/<matcher>/ (the matches CSV and, for the dense
  * matchers, the dense GeoTIFFs), within TODO Section 6's tolerances:
  * matches count +- 1%, positions within 0.05 px; dense median shift
- * difference 0.01 px, certainty 1e-3. A matcher whose weights are
- * absent skips and says so. The folder holds pairs/<name>/{pair.json,
- * query.tif, reference.tif} and expected/<matcher>/{meta.json,
- * matches.csv[, dense_*.tif]}; tests/make_selftest.py generates the
- * goldens with the command itself, CMake installs the folder to
- * /usr/share/matchcl/selftest. */
+ * difference 0.01 px, certainty 1e-3. With --precision fp16 the run
+ * is judged by Section 6's fp16 line instead (the goldens are fp32):
+ * the counts and the dense median shift within 0.05 px stay gated;
+ * the match position pairing and the certainty difference turn
+ * informational, fp16 moving a few percent of the borderline matches
+ * and the certainty field by more than the fp32 gates. A matcher
+ * whose weights are absent skips and says so. The folder holds
+ * pairs/<name>/{pair.json, query.tif, reference.tif} and
+ * expected/<matcher>/{meta.json, matches.csv[, dense_*.tif]};
+ * tests/make_selftest.py generates the goldens with the command
+ * itself, CMake installs the folder to /usr/share/matchcl/selftest. */
 
 #define SELFTEST_WINDOW                                                        \
     32 /* the match option the goldens were made                               \
@@ -1613,10 +1618,17 @@ out:
  * match of either side within 0.05 px (all four coordinates, the
  * largest difference) of a match of the other, at most 1% of them
  * left over. The goldens are deterministic on the machine that made
- * them, where the comparison is exact. */
+ * them, where the comparison is exact.
+ *
+ * fp16 mode (the goldens are fp32; Section 6's fp16 line): the count
+ * gate stays -- fp16 keeps the counts within 1% -- but the position
+ * pairing turns informational: fp16 weights move a few percent of the
+ * borderline matches by more than 0.05 px, and Section 6 promises
+ * fp16 the dense median shift and the RMSE only. npaired receives the
+ * paired count for the report line (NULL: ignored). */
 static int compare_matches(const struct matchcl_matches *run,
-                           const struct gold_matches *gm, char *err,
-                           size_t errlen)
+                           const struct gold_matches *gm, int fp16,
+                           int *npaired, char *err, size_t errlen)
 {
     const double tol = 0.05;
     int i, j, nrun = run->n, ngold = gm->n;
@@ -1660,8 +1672,11 @@ static int compare_matches(const struct matchcl_matches *run,
     for (j = 0; j < ngold; j++)
         npaired_gold += used[j];
     free(used);
-    if (nrun - npaired_run > 0.01 * nrun + 0.5 ||
-        ngold - npaired_gold > 0.01 * ngold + 0.5) {
+    if (npaired)
+        *npaired = npaired_run;
+    if (!fp16 &&
+        (nrun - npaired_run > 0.01 * nrun + 0.5 ||
+         ngold - npaired_gold > 0.01 * ngold + 0.5)) {
         snprintf(err, errlen,
                  "%d of %d run and %d of %d golden matches pair within "
                  "0.05 px (beyond 1%% left over)",
@@ -1726,10 +1741,17 @@ struct dense_diff {
  * difference within 0.01 px and the certainty difference within 1e-3.
  * The golden rasters hold map units (write_field_tiff's); the
  * comparison runs in cells, dividing the golden shifts back by the
- * geotransform (the same pair, the same grid). */
+ * geotransform (the same pair, the same grid).
+ *
+ * fp16 mode (the goldens are fp32; Section 6's fp16 line): the median
+ * shift difference within 0.05 px of fp32; the largest certainty
+ * difference is reported (dd->mcert) but not gated -- fp16 moves it by
+ * ~1e-2, and Section 6 promises fp16 the median shift and the RMSE
+ * only. */
 static int compare_dense(const struct matchcl_field *f,
                          const struct img_geo *geo, const char *base,
-                         struct dense_diff *dd, char *err, size_t errlen)
+                         int fp16, struct dense_diff *dd, char *err,
+                         size_t errlen)
 {
     char path[PATH_MAX + 32];
     int gr = 0, gc = 0, i, n = 0;
@@ -1807,13 +1829,14 @@ static int compare_dense(const struct matchcl_field *f,
     dd->mdx = median_sorted(adx, n);
     dd->mdy = median_sorted(ady, n);
     dd->mcert = acert[n - 1];
-    if (dd->mdx > 0.01 || dd->mdy > 0.01) {
+    if (fp16 ? (dd->mdx > 0.05 || dd->mdy > 0.05)
+             : (dd->mdx > 0.01 || dd->mdy > 0.01)) {
         snprintf(err, errlen,
-                 "median shift difference (%.4f, %.4f) cells (beyond 0.01)",
-                 dd->mdx, dd->mdy);
+                 "median shift difference (%.4f, %.4f) cells (beyond %.2f)",
+                 dd->mdx, dd->mdy, fp16 ? 0.05 : 0.01);
         rc = MATCHCL_EFORMAT;
     }
-    else if (dd->mcert > 1e-3) {
+    else if (!fp16 && dd->mcert > 1e-3) {
         snprintf(err, errlen, "certainty difference %.1e (beyond 1e-3)",
                  dd->mcert);
         rc = MATCHCL_EFORMAT;
@@ -2016,7 +2039,9 @@ static int cmd_selftest(const struct globals *g)
         struct gold_matches gm;
         struct dense_diff dd;
         char epath[PATH_MAX];
-        int k, nmatchers = MATCHCL_NMATCHERS;
+        int k, nmatchers = MATCHCL_NMATCHERS, npaired;
+        int fp16 = g->precision &&
+                   matchcl_precision_parse(g->precision) == MATCHCL_FP16;
 
         memset(&gm, 0, sizeof(gm));
         if (read_image(qry, &A, &geoA, &bufA, &vA, &e) != MATCHCL_OK ||
@@ -2092,16 +2117,29 @@ static int cmd_selftest(const struct globals *g)
                     failed++;
                     goto next;
                 }
-                rc2 = compare_matches(matches, &gm, err, sizeof(err));
-                printf("selftest: ok %s (%d matches, golden %d, within "
-                       "0.05 px)\n",
-                       name, matches->n, gm.n);
-                gold_free(&gm);
-                if (rc2 != MATCHCL_OK) {
-                    fprintf(stderr, "selftest: FAIL %s matches: %s\n", name,
-                            err);
-                    failed++;
-                    goto next;
+                npaired = 0;
+                rc2 = compare_matches(matches, &gm, fp16, &npaired, err,
+                                      sizeof(err));
+                {
+                    int ngold = gm.n;
+
+                    gold_free(&gm);
+                    if (rc2 != MATCHCL_OK) {
+                        fprintf(stderr,
+                                "selftest: FAIL %s matches: %s\n", name,
+                                err);
+                        failed++;
+                        goto next;
+                    }
+                    if (fp16)
+                        printf("selftest: ok %s (%d matches, golden %d, "
+                               "count within 1%%; %d paired within 0.05 "
+                               "px, informational)\n",
+                               name, matches->n, ngold, npaired);
+                    else
+                        printf("selftest: ok %s (%d matches, golden %d, "
+                               "within 0.05 px)\n",
+                               name, matches->n, ngold);
                 }
             }
             else {
@@ -2128,7 +2166,8 @@ static int cmd_selftest(const struct globals *g)
                 }
                 snprintf(base, sizeof(base), "%s/expected/%s/dense", dir, name);
                 memset(&dd, 0, sizeof(dd));
-                rc2 = compare_dense(field, &geoA, base, &dd, err, sizeof(err));
+                rc2 = compare_dense(field, &geoA, base, fp16, &dd, err,
+                                    sizeof(err));
                 if (rc2 != MATCHCL_OK) {
                     fprintf(stderr, "selftest: FAIL %s dense field: %s\n", name,
                             err);
@@ -2136,9 +2175,15 @@ static int cmd_selftest(const struct globals *g)
                     matchcl_field_free(field);
                     goto next;
                 }
-                printf("selftest: ok %s dense (%d cells, median shift "
-                       "difference %.4f/%.4f px, certainty %.1e)\n",
-                       name, dd.ncells, dd.mdx, dd.mdy, dd.mcert);
+                if (fp16)
+                    printf("selftest: ok %s dense (%d cells, median shift "
+                           "difference %.4f/%.4f px, within 0.05; certainty "
+                           "max %.1e, informational)\n",
+                           name, dd.ncells, dd.mdx, dd.mdy, dd.mcert);
+                else
+                    printf("selftest: ok %s dense (%d cells, median shift "
+                           "difference %.4f/%.4f px, certainty %.1e)\n",
+                           name, dd.ncells, dd.mdx, dd.mdy, dd.mcert);
                 passed++;
                 matchcl_field_free(field);
                 field = NULL;
