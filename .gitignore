@@ -18,9 +18,9 @@ tests/golden/scratch/
 # selftest ships its own copies in tests/golden/selftest/). The tests
 # read only the small points.csv/meta.json/stderr.log goldens, which
 # stay tracked. See doc/p7.md.
-tests/golden/ref_*/
+# tests/golden/ref_*/
 tests/golden/ref_log.txt
-tests/golden/addon_synthetic__*/dense_*.tif
-tests/golden/addon_expeSiteAlpha_lidar__*/dense_*.tif
-tests/golden/pairs/synthetic/reference.tif
-tests/golden/pairs/expeSiteAlpha_lidar/*.tif
+# tests/golden/addon_synthetic__*/dense_*.tif
+# tests/golden/addon_expeSiteAlpha_lidar__*/dense_*.tif
+# tests/golden/pairs/synthetic/reference.tif
+# tests/golden/pairs/expeSiteAlpha_lidar/*.tif
