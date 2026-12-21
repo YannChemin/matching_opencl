@@ -1,0 +1,9 @@
+#!/bin/sh
+# Test the installed Python module (python3-matchcl) with the module's
+# own device-free tests (python/tests/test_module.py from the source
+# tree): versions, ABI, weights status, estimate over explicit points.
+# SPDX-License-Identifier: Unlicense
+set -e
+cd "$AUTOPKGTEST_TMP"
+python3 -B -m pytest -q -p no:cacheprovider \
+  "$OLDPWD/python/tests/test_module.py"

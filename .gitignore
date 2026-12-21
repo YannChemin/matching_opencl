@@ -1,6 +1,15 @@
 __pycache__/
 *.pyc
 build/
+# dpkg-buildpackage's build tree and the debian helper leftovers it
+# drops (debian/rules clean removes them again).
+obj-*/
+debian/.debhelper/
+debian/tmp/
+debian/files
+debian/*.substvars
+debian/*.log
+debian/*debhelper*
 tests/golden/scratch/
 # The big test data, kept on disk and out of git: the reference .npy
 # goldens (tests/ref/reference_compare*.py regenerate them), the

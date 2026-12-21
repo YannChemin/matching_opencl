@@ -1,0 +1,4 @@
+usr/include/matchcl.h
+usr/lib/*/libmatchcl.so
+usr/lib/*/pkgconfig/matchcl.pc
+usr/lib/*/cmake/matchcl/

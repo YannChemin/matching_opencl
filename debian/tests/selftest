@@ -1,0 +1,8 @@
+#!/bin/sh
+# The selftest on the installed data folder (usr/share/matchcl/selftest,
+# shipped by the matchcl package), on the CPU through PoCL. Without
+# weights every matcher skips and the run passes; with MATCHCL_MODELS
+# pointing at a weights folder it judges the goldens.
+# SPDX-License-Identifier: Unlicense
+set -e
+matchcl selftest

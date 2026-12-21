@@ -1,0 +1,4 @@
+# The golden selftest data (the s2_ream pair, the synthetic crop and
+# the per-matcher goldens) ships in the matchcl package on purpose:
+# `matchcl selftest` judges against it out of the box (TODO.md P7/P9).
+matchcl: arch-dep-package-has-big-usr-share

@@ -105,9 +105,18 @@ Work in progress; TODO.md is the authoritative work plan.
   13.6 s against geovision's ~5 min PyTorch CPU run; the big pair
   (expeSiteAlpha) needs the query-against-region mode P12 will add;
   see `doc/p8.md`, harness `tests/pairs/bench_library.py`.
-- P9..P12 to come — the Debian packages, the licence gate (decided:
-  the matchanything family ships), the addon link, geovision
-  (TODO.md).
+- **P9** done — packaging: the four Debian packages per TODO P9
+  (`libmatchcl0` + symbols file, `libmatchcl-dev`, `matchcl` with the
+  selftest data, `python3-matchcl`), `dpkg-buildpackage -us -uc -b`
+  clean, `lintian -I --pedantic` clean, autopkgtest on PoCL (five
+  tests), and an install/removal test in a user-space chroot — the
+  installed selftest runs the full golden set: 11 passed. No weights in
+  any package; see `doc/p9.md`.
+- P10 decided — the matchanything family ships in the published
+  packages (the user's call, 2026-12-21), accepting the
+  licence-compatibility risk TODO Section 7 records; recorded in
+  `doc/p9.md`. P11 (the addon links the library, needs the go-ahead)
+  and P12 (geovision) to come (TODO.md).
 
 ## Build
 

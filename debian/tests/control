@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Unlicense
+# OpenCL runs on the CPU through PoCL, so the tests need no GPU. The
+# matcher weights are gated and not packaged: the selftest skips its
+# golden checks without them and passes; point MATCHCL_MODELS at a
+# weights folder to have it judge the goldens as well.
+
+Test-Command: matchcl --version && matchcl info --json
+Depends: matchcl, pocl-opencl-icd
+Restrictions: allow-stderr, superficial
+
+Tests: selftest
+Depends: matchcl, pocl-opencl-icd
+Restrictions: allow-stderr
+
+Tests: python-module
+Depends: python3-matchcl, pocl-opencl-icd, python3-pytest, python3-numpy
+Restrictions: allow-stderr
+
+Tests: c-program
+Depends: libmatchcl-dev, build-essential, pkgconf
+Restrictions: allow-stderr
+
+Tests: cmake-program
+Depends: libmatchcl-dev, build-essential, cmake
+Restrictions: allow-stderr
