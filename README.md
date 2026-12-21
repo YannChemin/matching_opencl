@@ -76,7 +76,7 @@ Work in progress; TODO.md is the authoritative work plan.
   dense, estimate, info, fetch, selftest — GDAL for the rasters, the
   library stays format-free), the Python module `python/matchcl.py`
   (ctypes over the same API, numpy arrays by pointer, `matchcl.Error`,
-  context managers) with its pytest suite (30 tests on the golden
+  context managers) with its pytest suite (31 tests on the golden
   dumps), and the packaging (pkg-config + CMake config, three consumer
   projects verified); see `doc/p6.md`, `doc/matchcl.1`,
   `doc/libmatchcl.3`.
@@ -90,10 +90,24 @@ Work in progress; TODO.md is the authoritative work plan.
   (count +- 1%, positions 0.05 px, dense median shift 0.01 px,
   certainty 1e-3), skips and says so a matcher whose weights are
   absent, and reports instead of judging a folder without
-  `expected/`; 11 passed, 0 skipped, 0 failed on this machine; see
-  `doc/p7.md`.
-- P8..P12 to come — performance, the Debian packages, the licence
-  gate, the addon link, geovision (TODO.md).
+  `expected/`; 11 passed, 0 skipped, 0 failed on this machine. With
+  `--precision fp16` it judges by Section 6's fp16 line instead
+  (counts within 1%, dense median shift within 0.05 px of the fp32
+  goldens; position pairing and certainty reported informationally);
+  also 11 passed; see `doc/p7.md`, `doc/p8.md`.
+- **P8** done — performance, on mains power with `upower` logged:
+  every matcher beats the addon's P0.1 wall time on Iris Xe NEO
+  (0.70-0.85x, medians over 3+ runs), counts and inliers identical;
+  fp16 within Section 6's fp16 tolerances (dense median shift
+  0.0002..0.0015 px, RMSE +0.31 % worst); all six matchers run
+  CPU-only end to end on PoCL (15-26x the GPU, answers identical);
+  rusticl and Clover expose no devices here; RoMa end to end in
+  13.6 s against geovision's ~5 min PyTorch CPU run; the big pair
+  (expeSiteAlpha) needs the query-against-region mode P12 will add;
+  see `doc/p8.md`, harness `tests/pairs/bench_library.py`.
+- P9..P12 to come — the Debian packages, the licence gate (decided:
+  the matchanything family ships), the addon link, geovision
+  (TODO.md).
 
 ## Build
 
