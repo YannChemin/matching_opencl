@@ -80,8 +80,20 @@ Work in progress; TODO.md is the authoritative work plan.
   dumps), and the packaging (pkg-config + CMake config, three consumer
   projects verified); see `doc/p6.md`, `doc/matchcl.1`,
   `doc/libmatchcl.3`.
-- P7..P12 to come — selftest, performance, the Debian packages, the
-  licence gate, the addon link, geovision (TODO.md).
+- **P7** done — selftest: the golden data shipped in the package
+  (`tests/golden/selftest/`, 10 MB: the s2_ream pair, a 512 x 512
+  crop of the synthetic pair, and the per-matcher goldens — the
+  matches CSV and, for the dense matchers, the dense GeoTIFFs;
+  `tests/make_selftest.py` generates them with the command itself);
+  `matchcl selftest` matches the real pair with every matcher and
+  judges it against the goldens within Section 6's tolerances
+  (count +- 1%, positions 0.05 px, dense median shift 0.01 px,
+  certainty 1e-3), skips and says so a matcher whose weights are
+  absent, and reports instead of judging a folder without
+  `expected/`; 11 passed, 0 skipped, 0 failed on this machine; see
+  `doc/p7.md`.
+- P8..P12 to come — performance, the Debian packages, the licence
+  gate, the addon link, geovision (TODO.md).
 
 ## Build
 

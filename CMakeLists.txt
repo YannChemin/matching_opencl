@@ -79,7 +79,8 @@ if(MATCHCL_BUILD_CLI)
   find_package(GDAL REQUIRED)
   add_executable(matchcl-cli cli/matchcl.c)
   target_link_libraries(matchcl-cli PRIVATE matchcl GDAL::GDAL m)
-  target_compile_definitions(matchcl-cli PRIVATE _GNU_SOURCE)
+  target_compile_definitions(matchcl-cli PRIVATE _GNU_SOURCE
+                             MATCHCL_SELFDATA_DIR="${CMAKE_INSTALL_FULL_DATADIR}/matchcl/selftest")
   target_compile_options(matchcl-cli PRIVATE -Wall -Wextra
                          -Wno-unused-parameter)
   set_target_properties(matchcl-cli PROPERTIES OUTPUT_NAME matchcl)
@@ -171,6 +172,10 @@ install(TARGETS matchcl EXPORT matchclTargets
         LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
 if(MATCHCL_BUILD_CLI)
   install(TARGETS matchcl-cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+  # The selftest data (P7): the pairs and the per-matcher goldens,
+  # where `matchcl selftest` looks by default.
+  install(DIRECTORY tests/golden/selftest
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/matchcl)
 endif()
 include(CMakePackageConfigHelpers)
 set(MATCHCL_CMAKEDIR ${CMAKE_INSTALL_LIBDIR}/cmake/matchcl)

@@ -1456,15 +1456,388 @@ static int cmd_fetch(const struct globals *g, int npos, char **pos)
 /* ---- selftest
  * ------------------------------------------------------------------- */
 
-/* The golden tests of the shipped data folder: the versions and the
- * weights table always; the synthetic pair matched against itself, and
- * the real pair matched, when the weights and a device are there. The
- * folder holds, as tests/golden does: pairs/<name>/{pair.json,
- * query.tif, reference.tif}. P7 packages it. */
+/* The golden tests of the shipped data folder (P7): the version line
+ * always; the synthetic pair matched against itself, judged by the
+ * identity it must keep; then the real pair, per matcher, against the
+ * goldens in expected/<matcher>/ (the matches CSV and, for the dense
+ * matchers, the dense GeoTIFFs), within TODO Section 6's tolerances:
+ * matches count +- 1%, positions within 0.05 px; dense median shift
+ * difference 0.01 px, certainty 1e-3. A matcher whose weights are
+ * absent skips and says so. The folder holds pairs/<name>/{pair.json,
+ * query.tif, reference.tif} and expected/<matcher>/{meta.json,
+ * matches.csv[, dense_*.tif]}; tests/make_selftest.py generates the
+ * goldens with the command itself, CMake installs the folder to
+ * /usr/share/matchcl/selftest. */
+
+#define SELFTEST_WINDOW                                                        \
+    32 /* the match option the goldens were made                               \
+        * with (tests/make_selftest.py); changing                              \
+        * it means regenerating the goldens */
+
+/* One golden matches table: the command's own CSV format. */
+struct gold_matches {
+    int n;
+    float *x1, *y1, *x2, *y2, *cost;
+};
+
+static void gold_free(struct gold_matches *gm)
+{
+    free(gm->x1);
+    free(gm->y1);
+    free(gm->x2);
+    free(gm->y2);
+    free(gm->cost);
+    memset(gm, 0, sizeof(*gm));
+}
+
+/* Split a CSV line in place, at most max fields. */
+static int split_csv(char *line, char **cols, int max)
+{
+    int n = 0;
+    char *p = line, *c;
+
+    while (n < max - 1 && (c = strchr(p, ',')) != NULL) {
+        *c = '\0';
+        cols[n++] = p;
+        p = c + 1;
+    }
+    cols[n++] = p;
+    return n;
+}
+
+static int cmp_double(const void *a, const void *b)
+{
+    double x = *(const double *)a, y = *(const double *)b;
+
+    return (x > y) - (x < y);
+}
+
+static double median_sorted(const double *v, int n)
+{
+    return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
+}
+
+/* Read a golden matches CSV: the header says where the columns are
+ * (x1, y1, x2, y2 and cost are required; sd and cycle are ignored). */
+static int read_gold_matches(const char *path, struct gold_matches *gm,
+                             char *err, size_t errlen)
+{
+    FILE *f;
+    char *line = NULL;
+    size_t lcap = 0;
+    ssize_t len;
+    int ix[5] = {-1, -1, -1, -1, -1}, i, j, n = 0, alloc = 64, header = 0;
+    int rc = MATCHCL_OK;
+
+    f = fopen(path, "r");
+    if (!f) {
+        snprintf(err, errlen, "cannot open <%.400s>: %s", path,
+                 strerror(errno));
+        return MATCHCL_ENOENT;
+    }
+    gm->x1 = malloc(alloc * sizeof(*gm->x1));
+    gm->y1 = malloc(alloc * sizeof(*gm->y1));
+    gm->x2 = malloc(alloc * sizeof(*gm->x2));
+    gm->y2 = malloc(alloc * sizeof(*gm->y2));
+    gm->cost = malloc(alloc * sizeof(*gm->cost));
+    if (!gm->x1 || !gm->y1 || !gm->x2 || !gm->y2 || !gm->cost) {
+        snprintf(err, errlen, "%.400s: out of memory", path);
+        rc = MATCHCL_ENOMEM;
+        goto out;
+    }
+    while ((len = getline(&line, &lcap, f)) >= 0) {
+        char *cols[8];
+        int ncol;
+
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+            line[--len] = '\0';
+        if (len == 0 || line[0] == '#')
+            continue;
+        ncol = split_csv(line, cols, 8);
+        if (!header) {
+            static const char *want[5] = {"x1", "y1", "x2", "y2", "cost"};
+
+            for (i = 0; i < ncol; i++)
+                for (j = 0; j < 5; j++)
+                    if (!strcmp(cols[i], want[j]))
+                        ix[j] = i;
+            for (j = 0; j < 5; j++)
+                if (ix[j] < 0) {
+                    snprintf(err, errlen, "<%.400s>: the header lacks <%s>",
+                             path, want[j]);
+                    rc = MATCHCL_EFORMAT;
+                    goto out;
+                }
+            header = 1;
+            continue;
+        }
+        if (n == alloc) {
+            float *t;
+            int na = alloc * 2;
+
+            alloc = na;
+            if (!(t = realloc(gm->x1, (size_t)na * sizeof(*t))) ||
+                !(gm->y1 = realloc(gm->y1, (size_t)na * sizeof(*gm->y1))) ||
+                !(gm->x2 = realloc(gm->x2, (size_t)na * sizeof(*gm->x2))) ||
+                !(gm->y2 = realloc(gm->y2, (size_t)na * sizeof(*gm->y2))) ||
+                !(gm->cost =
+                      realloc(gm->cost, (size_t)na * sizeof(*gm->cost)))) {
+                snprintf(err, errlen, "%.400s: out of memory", path);
+                rc = MATCHCL_ENOMEM;
+                goto out;
+            }
+            gm->x1 = t;
+        }
+        gm->x1[n] = (float)strtod(cols[ix[0]], NULL);
+        gm->y1[n] = (float)strtod(cols[ix[1]], NULL);
+        gm->x2[n] = (float)strtod(cols[ix[2]], NULL);
+        gm->y2[n] = (float)strtod(cols[ix[3]], NULL);
+        gm->cost[n] = (float)strtod(cols[ix[4]], NULL);
+        n++;
+    }
+    if (!header) {
+        snprintf(err, errlen, "<%.400s>: no header line", path);
+        rc = MATCHCL_EFORMAT;
+    }
+out:
+    gm->n = n;
+    free(line);
+    fclose(f);
+    if (rc != MATCHCL_OK)
+        gold_free(gm);
+    return rc;
+}
+
+/* Section 6 for the matches: the same count within 1%, and every
+ * match of either side within 0.05 px (all four coordinates, the
+ * largest difference) of a match of the other, at most 1% of them
+ * left over. The goldens are deterministic on the machine that made
+ * them, where the comparison is exact. */
+static int compare_matches(const struct matchcl_matches *run,
+                           const struct gold_matches *gm, char *err,
+                           size_t errlen)
+{
+    const double tol = 0.05;
+    int i, j, nrun = run->n, ngold = gm->n;
+    int npaired_run = 0, npaired_gold = 0;
+    unsigned char *used;
+
+    if (!ngold) {
+        snprintf(err, errlen, "the golden has no matches");
+        return MATCHCL_EFORMAT;
+    }
+    if (fabs((double)nrun - ngold) > 0.01 * ngold + 0.5) {
+        snprintf(err, errlen, "count %d, the golden has %d (beyond 1%%)", nrun,
+                 ngold);
+        return MATCHCL_EFORMAT;
+    }
+    used = calloc((size_t)ngold, sizeof(*used));
+    if (!used) {
+        snprintf(err, errlen, "out of memory");
+        return MATCHCL_ENOMEM;
+    }
+    for (i = 0; i < nrun; i++) {
+        double best = 1e30;
+        int jb = -1;
+
+        for (j = 0; j < ngold; j++) {
+            double d = fabsf(run->x1[i] - gm->x1[j]);
+
+            d = fmax(d, fabsf(run->y1[i] - gm->y1[j]));
+            d = fmax(d, fabsf(run->x2[i] - gm->x2[j]));
+            d = fmax(d, fabsf(run->y2[i] - gm->y2[j]));
+            if (d < best) {
+                best = d;
+                jb = j;
+            }
+        }
+        if (jb >= 0 && best <= tol && !used[jb]) {
+            used[jb] = 1;
+            npaired_run++;
+        }
+    }
+    for (j = 0; j < ngold; j++)
+        npaired_gold += used[j];
+    free(used);
+    if (nrun - npaired_run > 0.01 * nrun + 0.5 ||
+        ngold - npaired_gold > 0.01 * ngold + 0.5) {
+        snprintf(err, errlen,
+                 "%d of %d run and %d of %d golden matches pair within "
+                 "0.05 px (beyond 1%% left over)",
+                 npaired_run, nrun, npaired_gold, ngold);
+        return MATCHCL_EFORMAT;
+    }
+    return MATCHCL_OK;
+}
+
+/* Read a one-band Float32 raster as it is, NaN and all: the dense
+ * goldens. */
+static int read_f32_tif(const char *path, int *rows, int *cols, float **data,
+                        char *err, size_t errlen)
+{
+    GDALDatasetH ds;
+    GDALRasterBandH band;
+    float *buf;
+
+    ds = GDALOpenEx(path, GDAL_OF_RASTER | GDAL_OF_READONLY, NULL, NULL, NULL);
+    if (!ds) {
+        snprintf(err, errlen, "cannot open <%.400s>: %s", path,
+                 CPLGetLastErrorMsg());
+        return MATCHCL_ENOENT;
+    }
+    if (GDALGetRasterCount(ds) != 1 ||
+        GDALGetRasterDataType(GDALGetRasterBand(ds, 1)) != GDT_Float32) {
+        snprintf(err, errlen, "<%.400s>: not a one-band Float32 raster", path);
+        GDALClose(ds);
+        return MATCHCL_EFORMAT;
+    }
+    *rows = GDALGetRasterYSize(ds);
+    *cols = GDALGetRasterXSize(ds);
+    buf = malloc((size_t)(*rows) * (size_t)(*cols) * sizeof(*buf));
+    if (!buf) {
+        snprintf(err, errlen, "%.400s: out of memory", path);
+        GDALClose(ds);
+        return MATCHCL_ENOMEM;
+    }
+    band = GDALGetRasterBand(ds, 1);
+    if (GDALRasterIO(band, GF_Read, 0, 0, *cols, *rows, buf, *cols, *rows,
+                     GDT_Float32, 0, 0) != CE_None) {
+        snprintf(err, errlen, "<%.400s>: read error: %s", path,
+                 CPLGetLastErrorMsg());
+        GDALClose(ds);
+        free(buf);
+        return MATCHCL_EIO;
+    }
+    GDALClose(ds);
+    *data = buf;
+    return MATCHCL_OK;
+}
+
+/* What a dense comparison found, for the report. */
+struct dense_diff {
+    int ncells;      /* the cells both fields cover */
+    double mdx, mdy; /* the median per-cell shift difference, cells */
+    double mcert;    /* the largest certainty difference */
+};
+
+/* Section 6 for the dense field: over the cells both fields cover (a
+ * cell is covered where neither dx is NaN), the median per-cell shift
+ * difference within 0.01 px and the certainty difference within 1e-3.
+ * The golden rasters hold map units (write_field_tiff's); the
+ * comparison runs in cells, dividing the golden shifts back by the
+ * geotransform (the same pair, the same grid). */
+static int compare_dense(const struct matchcl_field *f,
+                         const struct img_geo *geo, const char *base,
+                         struct dense_diff *dd, char *err, size_t errlen)
+{
+    char path[PATH_MAX + 32];
+    int gr = 0, gc = 0, i, n = 0;
+    float *gdx = NULL, *gdy = NULL, *gcert = NULL;
+    double *adx = NULL, *ady = NULL, *acert = NULL;
+    double xs, ys;
+    int rc = MATCHCL_OK;
+
+    if (!geo->has_gt || geo->gt[1] == 0.0 || geo->gt[5] == 0.0) {
+        snprintf(err, errlen,
+                 "the pair has no usable geotransform: the golden dense "
+                 "rasters are in map units and cannot be compared in cells");
+        return MATCHCL_EFORMAT;
+    }
+    xs = geo->gt[1];
+    ys = geo->gt[5];
+    snprintf(path, sizeof(path), "%s_dx.tif", base);
+    rc = read_f32_tif(path, &gr, &gc, &gdx, err, errlen);
+    if (rc == MATCHCL_OK && (gr != f->rows || gc != f->cols)) {
+        snprintf(err, errlen,
+                 "the golden dx grid (%dx%d) is not the pair's (%dx%d): "
+                 "regenerate the goldens",
+                 gr, gc, f->rows, f->cols);
+        rc = MATCHCL_EFORMAT;
+    }
+    if (rc == MATCHCL_OK) {
+        snprintf(path, sizeof(path), "%s_dy.tif", base);
+        rc = read_f32_tif(path, &gr, &gc, &gdy, err, errlen);
+    }
+    if (rc == MATCHCL_OK && (gr != f->rows || gc != f->cols)) {
+        snprintf(err, errlen,
+                 "the golden dy grid (%dx%d) is not the pair's (%dx%d): "
+                 "regenerate the goldens",
+                 gr, gc, f->rows, f->cols);
+        rc = MATCHCL_EFORMAT;
+    }
+    if (rc == MATCHCL_OK) {
+        snprintf(path, sizeof(path), "%s_certainty.tif", base);
+        rc = read_f32_tif(path, &gr, &gc, &gcert, err, errlen);
+    }
+    if (rc == MATCHCL_OK && (gr != f->rows || gc != f->cols)) {
+        snprintf(err, errlen,
+                 "the golden certainty grid (%dx%d) is not the pair's "
+                 "(%dx%d): regenerate the goldens",
+                 gr, gc, f->rows, f->cols);
+        rc = MATCHCL_EFORMAT;
+    }
+    if (rc != MATCHCL_OK)
+        goto out;
+    adx = malloc((size_t)f->rows * f->cols * sizeof(*adx));
+    ady = malloc((size_t)f->rows * f->cols * sizeof(*ady));
+    acert = malloc((size_t)f->rows * f->cols * sizeof(*acert));
+    if (!adx || !ady || !acert) {
+        snprintf(err, errlen, "out of memory");
+        rc = MATCHCL_ENOMEM;
+        goto out;
+    }
+    for (i = 0; i < f->rows * f->cols; i++) {
+        if (isnan(f->dx[i]) || isnan(gdx[i]))
+            continue;
+        adx[n] = fabs((double)f->dx[i] - gdx[i] / xs);
+        ady[n] = fabs((double)f->dy[i] - gdy[i] / ys);
+        acert[n] = fabs((double)f->cert[i] - gcert[i]);
+        n++;
+    }
+    if (!n) {
+        snprintf(err, errlen, "no cell is covered by both dense fields");
+        rc = MATCHCL_EFORMAT;
+        goto out;
+    }
+    qsort(adx, (size_t)n, sizeof(*adx), cmp_double);
+    qsort(ady, (size_t)n, sizeof(*ady), cmp_double);
+    qsort(acert, (size_t)n, sizeof(*acert), cmp_double);
+    dd->ncells = n;
+    dd->mdx = median_sorted(adx, n);
+    dd->mdy = median_sorted(ady, n);
+    dd->mcert = acert[n - 1];
+    if (dd->mdx > 0.01 || dd->mdy > 0.01) {
+        snprintf(err, errlen,
+                 "median shift difference (%.4f, %.4f) cells (beyond 0.01)",
+                 dd->mdx, dd->mdy);
+        rc = MATCHCL_EFORMAT;
+    }
+    else if (dd->mcert > 1e-3) {
+        snprintf(err, errlen, "certainty difference %.1e (beyond 1e-3)",
+                 dd->mcert);
+        rc = MATCHCL_EFORMAT;
+    }
+out:
+    free(gdx);
+    free(gdy);
+    free(gcert);
+    free(adx);
+    free(ady);
+    free(acert);
+    return rc;
+}
+
+/* The golden tests of the shipped data folder. */
 static int cmd_selftest(const struct globals *g)
 {
     const char *dir = g->selftest_dir;
     const char *env = getenv("MATCHCL_SELFTEST");
+    static const char *fallback = "/usr/share/matchcl/selftest";
+#ifdef MATCHCL_SELFDATA_DIR
+    static const char *installed = MATCHCL_SELFDATA_DIR;
+#else
+    static const char *installed = NULL;
+#endif
     char ref[PATH_MAX], qry[PATH_MAX], tmpdir[PATH_MAX];
     char err[512], *e = NULL;
     struct matchcl_image A, B;
@@ -1475,14 +1848,38 @@ static int cmd_selftest(const struct globals *g)
     matchcl_matcher *m = NULL;
     int passed = 0, skipped = 0, failed = 0;
 
-    if (!dir || !*dir)
-        dir = env && *env ? env : "/usr/share/matchcl/selftest";
-    if (!dir_exists(dir)) {
-        fprintf(stderr,
-                "matchcl: no selftest data in <%s> (--dir, $MATCHCL_SELFTEST "
-                "or /usr/share/matchcl/selftest)\n",
-                dir);
-        return 1;
+    /* --dir, else $MATCHCL_SELFTEST, else the folder the build installed
+     * to, else the Debian one: the first that exists wins. */
+    {
+        static const char *cands[3];
+        int nc = 0, i;
+
+        if (dir && *dir) {
+            if (!dir_exists(dir)) {
+                fprintf(stderr, "matchcl: no selftest data in <%s> (--dir)\n",
+                        dir);
+                return 1;
+            }
+        }
+        else {
+            if (env && *env)
+                cands[nc++] = env;
+            if (installed)
+                cands[nc++] = installed;
+            cands[nc++] = fallback;
+            for (i = 0; i < nc; i++)
+                if (dir_exists(cands[i]))
+                    break;
+            if (i == nc) {
+                fprintf(stderr,
+                        "matchcl: no selftest data (--dir, $MATCHCL_SELFTEST, "
+                        "%s or %s)\n",
+                        installed ? installed : "(no install folder)",
+                        fallback);
+                return 1;
+            }
+            dir = cands[i];
+        }
     }
     printf("selftest: data in %s\n", dir);
     printf("selftest: matchcl %s (ABI %d)\n", matchcl_version(),
@@ -1604,28 +2001,23 @@ static int cmd_selftest(const struct globals *g)
         printf("selftest: SKIP synthetic (no pairs/synthetic/reference.tif)\n"),
             skipped++;
 
-    /* The real pair: reported, not judged. */
+    /* The real pair, per matcher: the matches against the golden CSV
+     * and, for the dense matchers, the dense field against the golden
+     * rasters, within Section 6's tolerances. Without expected/ in the
+     * data folder the run is reported, not judged (the dev folder). */
     snprintf(qry, sizeof(qry), "%s/pairs/s2_ream/query.tif", dir);
     snprintf(ref, sizeof(ref), "%s/pairs/s2_ream/reference.tif", dir);
     if (file_exists(qry) && file_exists(ref)) {
         struct matchcl_matches *matches = NULL;
         struct matchcl_match_options mo;
-        enum matchcl_matcher kind;
-        int i, n_in = 0;
-        double sx = 0, sy = 0;
+        struct matchcl_matcher_info info;
+        struct matchcl_field *field = NULL;
+        struct gold_matches gm;
+        struct dense_diff dd;
+        char epath[PATH_MAX];
+        int k, nmatchers = MATCHCL_NMATCHERS;
 
-        ctx = ctx ? ctx : build_ctx(g, err, sizeof(err));
-        if (!ctx) {
-            printf("selftest: SKIP s2_ream (no device)\n");
-            skipped++;
-            goto s2_done;
-        }
-        m = load_matcher(g, ctx, &kind, err, sizeof(err));
-        if (!m) {
-            printf("selftest: SKIP s2_ream (%s)\n", err);
-            skipped++;
-            goto s2_done;
-        }
+        memset(&gm, 0, sizeof(gm));
         if (read_image(qry, &A, &geoA, &bufA, &vA, &e) != MATCHCL_OK ||
             read_image(ref, &B, &geoB, &bufB, &vB, &e) != MATCHCL_OK) {
             fprintf(stderr, "selftest: FAIL reading the s2_ream pair: %s\n", e);
@@ -1633,43 +2025,146 @@ static int cmd_selftest(const struct globals *g)
             failed++;
             goto s2_done;
         }
-        matchcl_match_options_default(&mo);
-        mo.window = 32;
-        if (matchcl_match(m, &A, &B, &mo, &matches, err, sizeof(err)) !=
-            MATCHCL_OK) {
-            fprintf(stderr, "selftest: FAIL matching the s2_ream pair: %s\n",
-                    err);
-            failed++;
-            goto s2_done;
+        ctx = build_ctx(g, err, sizeof(err));
+        for (k = 0; k < nmatchers; k++) {
+            const char *name = matchcl_matcher_name((enum matchcl_matcher)k);
+            matchcl_weights_info *wi = NULL;
+            int nw, j, rc2, absent = 0;
+
+            if (!name)
+                continue;
+            /* The weights: skip, and say so, when one is absent. */
+            nw = matchcl_weights_count((enum matchcl_matcher)k);
+            if (nw > 0 && (wi = calloc((size_t)nw, sizeof(*wi))) != NULL &&
+                matchcl_weights_status((enum matchcl_matcher)k, wi, nw) ==
+                    MATCHCL_OK) {
+                for (j = 0; j < nw; j++)
+                    if (wi[j].state != MATCHCL_W_PRESENT) {
+                        printf("selftest: SKIP %s (%s: %s)\n", name,
+                               wi[j].state == MATCHCL_W_OPTIN
+                                   ? "opt-in, its licence forbids downloading"
+                                   : "weights missing",
+                               wi[j].path);
+                        skipped++;
+                        absent = 1;
+                        break;
+                    }
+            }
+            free(wi);
+            if (absent)
+                continue;
+            if (!ctx) {
+                printf("selftest: SKIP %s (no device)\n", name);
+                skipped++;
+                continue;
+            }
+            m = NULL;
+            rc2 = matchcl_matcher_load(ctx, (enum matchcl_matcher)k, NULL, &m,
+                                       err, sizeof(err));
+            if (rc2 != MATCHCL_OK) {
+                printf("selftest: SKIP %s (%s)\n", name, err);
+                skipped++;
+                continue;
+            }
+            /* The matches, with the option the goldens were made with. */
+            matchcl_match_options_default(&mo);
+            mo.window = SELFTEST_WINDOW;
+            matches = NULL;
+            if (matchcl_match(m, &A, &B, &mo, &matches, err, sizeof(err)) !=
+                MATCHCL_OK) {
+                fprintf(stderr, "selftest: FAIL matching with %s: %s\n", name,
+                        err);
+                failed++;
+                matchcl_matcher_free(m);
+                m = NULL;
+                continue;
+            }
+            snprintf(epath, sizeof(epath), "%s/expected/%s/matches.csv", dir,
+                     name);
+            if (file_exists(epath)) {
+                rc2 = read_gold_matches(epath, &gm, err, sizeof(err));
+                if (rc2 != MATCHCL_OK) {
+                    fprintf(stderr,
+                            "selftest: FAIL reading the %s golden: "
+                            "%s\n",
+                            name, err);
+                    failed++;
+                    goto next;
+                }
+                rc2 = compare_matches(matches, &gm, err, sizeof(err));
+                printf("selftest: ok %s (%d matches, golden %d, within "
+                       "0.05 px)\n",
+                       name, matches->n, gm.n);
+                gold_free(&gm);
+                if (rc2 != MATCHCL_OK) {
+                    fprintf(stderr, "selftest: FAIL %s matches: %s\n", name,
+                            err);
+                    failed++;
+                    goto next;
+                }
+            }
+            else {
+                printf("selftest: ok %s (%d matches; no golden, reported)\n",
+                       name, matches->n);
+            }
+            passed++;
+            /* The dense field, for the dense matchers with a golden. */
+            matchcl_matcher_info(m, &info, err, sizeof(err));
+            snprintf(epath, sizeof(epath), "%s/expected/%s/dense_dx.tif", dir,
+                     name);
+            if (info.dense && file_exists(epath)) {
+                char base[PATH_MAX];
+
+                matchcl_match_options_default(&mo); /* the dense goldens:
+                                                     * the defaults */
+                field = NULL;
+                if (matchcl_dense(m, &A, &B, &mo, &field, err, sizeof(err)) !=
+                    MATCHCL_OK) {
+                    fprintf(stderr, "selftest: FAIL dense with %s: %s\n", name,
+                            err);
+                    failed++;
+                    goto next;
+                }
+                snprintf(base, sizeof(base), "%s/expected/%s/dense", dir, name);
+                memset(&dd, 0, sizeof(dd));
+                rc2 = compare_dense(field, &geoA, base, &dd, err, sizeof(err));
+                if (rc2 != MATCHCL_OK) {
+                    fprintf(stderr, "selftest: FAIL %s dense field: %s\n", name,
+                            err);
+                    failed++;
+                    matchcl_field_free(field);
+                    goto next;
+                }
+                printf("selftest: ok %s dense (%d cells, median shift "
+                       "difference %.4f/%.4f px, certainty %.1e)\n",
+                       name, dd.ncells, dd.mdx, dd.mdy, dd.mcert);
+                passed++;
+                matchcl_field_free(field);
+                field = NULL;
+            }
+        next:
+            matchcl_matches_free(matches);
+            matches = NULL;
+            matchcl_matcher_free(m);
+            m = NULL;
         }
-        for (i = 0; i < matches->n; i++) {
-            sx += matches->x2[i] - matches->x1[i];
-            sy += matches->y2[i] - matches->y1[i];
-            if (matches->cost[i] <= 0.5)
-                n_in++;
-        }
-        printf("selftest: ok s2_ream (%d matches, %d certain, mean shift "
-               "(%.2f, %.2f) cells)\n",
-               matches->n, n_in, matches->n ? sx / matches->n : 0.0,
-               matches->n ? sy / matches->n : 0.0);
-        passed++;
-        matchcl_matches_free(matches);
-    s2_done:
-        matchcl_matcher_free(m);
-        matchcl_ctx_destroy(ctx);
-        m = NULL;
-        ctx = NULL;
-        matchcl_image_free(&A);
-        matchcl_image_free(&B);
-        free(bufA);
-        free(bufB);
-        free(vA);
-        free(vB);
-        geo_free(&geoA);
-        geo_free(&geoB);
     }
     else
         printf("selftest: SKIP s2_ream (no pairs/s2_ream)\n"), skipped++;
+
+s2_done:
+    matchcl_matcher_free(m);
+    matchcl_ctx_destroy(ctx);
+    m = NULL;
+    ctx = NULL;
+    matchcl_image_free(&A);
+    matchcl_image_free(&B);
+    free(bufA);
+    free(bufB);
+    free(vA);
+    free(vB);
+    geo_free(&geoA);
+    geo_free(&geoB);
 
     printf("selftest: %d passed, %d skipped, %d failed\n", passed, skipped,
            failed);

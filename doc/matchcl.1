@@ -162,6 +162,7 @@ The golden tests in the data folder
 .RB ( \-\-dir ,
 else
 .BR $MATCHCL_SELFTEST ,
+else the folder the build installed to,
 else
 .BR /usr/share/matchcl/selftest ):
 each
@@ -170,12 +171,26 @@ folder holds
 .BR pair.json ,
 .B query.tif
 and
-.BR reference.tif .
+.BR reference.tif ,
+and
+.B expected/<matcher>
+holds the goldens:
+.BR matches.csv ,
+and for the dense matchers the dense GeoTIFFs
+.RB ( dense_dx.tif ,
+.BR etc. ).
 The version line always passes; the
 .B synthetic
 pair is matched against itself and judged (the matches near the
-identity, then an estimate and the writers); a pair whose weights or
-device are missing skips with a message.
+identity, then an estimate and the writers); the real pair is then
+matched with every matcher and judged against the goldens within
+tolerances: the match count within 1% and the positions within
+0.05 px, the dense median shift difference within 0.01 px and the
+certainty within 1e-3.
+A matcher whose weights are absent (or opt-in) skips and says so; a
+folder without
+.B expected/
+reports the matchers instead of judging them.
 .SH OPTIONS
 .SS Model and device
 .TP
