@@ -81,7 +81,7 @@ def main():
     gs.run_command("i.group", group="ref", input="r.1,r.2,r.3", quiet=True)
     # The region is the reference's extent: the addon reads both groups
     # on it, a map smaller than the region yields NULLs outside its
-    # extent (the query of the c2rd_lidar pair, which is smaller than
+    # extent (the query of the expeSiteAlpha_lidar pair, which is smaller than
     # the reference window, then has NULL margins the validity mask
     # ignores), and a map larger than the region is read where the
     # region falls in it.

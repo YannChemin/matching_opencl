@@ -1,0 +1,63 @@
+{
+ "name": "expeSiteAlpha_lidar",
+ "kind": "cross-modal (drone true colour vs LiDAR HD)",
+ "query": "query.tif",
+ "reference": "reference.tif",
+ "query_size": [
+  934,
+  672
+ ],
+ "reference_size": [
+  1768,
+  1506
+ ],
+ "resolution_m": 0.12,
+ "crs": "EPSG:32631",
+ "grid": "query grid; the reference (0.5 m Lambert-93 hillshade/MNT/MNS, query extent + 50 m margin) reprojected onto it, average resampling",
+ "margin_px": 417,
+ "lidar_window_l93": [
+  922826.8,
+  6275400.2,
+  923041.8,
+  6275583.8
+ ],
+ "sources": {
+  "b_red_293f706165d4.tif": {
+   "path": "/home/yann/.cache/geovision/grass/b_red_293f706165d4.tif",
+   "sha256": "8e7b92984bca8e312f722bceeb876d1e340242ed1158562f6969c9b7db3fc805"
+  },
+  "b_green_53094b34f393.tif": {
+   "path": "/home/yann/.cache/geovision/grass/b_green_53094b34f393.tif",
+   "sha256": "f9606da35eee4e7b03d03a9641010941c116037e4379ff83b0b812f8632738af"
+  },
+  "b_blue_382c6633d78c.tif": {
+   "path": "/home/yann/.cache/geovision/grass/b_blue_382c6633d78c.tif",
+   "sha256": "5e86883204d606423bf8df4a7769d9201697db0e50a09640c466308d2bf47d04"
+  },
+  "LHD_FXX_0922_6276_MNH_O_0M50_LAMB93_IGN69.tif": {
+   "path": "/home/yann/RSDATA/LidarHD/LHD_FXX_0922_6276_MNH_O_0M50_LAMB93_IGN69.tif",
+   "sha256": "1109af1e105583639fb59b2459d807e62e860b80bbf9550769b51f5e077634e8"
+  },
+  "LHD_FXX_0923_6276_MNH_O_0M50_LAMB93_IGN69.tif": {
+   "path": "/home/yann/RSDATA/LidarHD/LHD_FXX_0923_6276_MNH_O_0M50_LAMB93_IGN69.tif",
+   "sha256": "76f81a1b20f4d783c35d29b5c6c4862bea5cc7ac7d1a40a0abcbf84584221716"
+  },
+  "LHD_FXX_0922_6276_MNS_O_0M50_LAMB93_IGN69.tif": {
+   "path": "/home/yann/RSDATA/LidarHD/LHD_FXX_0922_6276_MNS_O_0M50_LAMB93_IGN69.tif",
+   "sha256": "2b4ba8a7eab8eaba5b7b47e61d620e63109f6e2c46a26516457ad81c0ce08796"
+  },
+  "LHD_FXX_0923_6276_MNS_O_0M50_LAMB93_IGN69.tif": {
+   "path": "/home/yann/RSDATA/LidarHD/LHD_FXX_0923_6276_MNS_O_0M50_LAMB93_IGN69.tif",
+   "sha256": "b650e60dfaa68409da512e03afe8dd2ac80d484a63d274de25b39cbd86eba8f4"
+  },
+  "LHD_FXX_0922_6276_MNT_O_0M50_LAMB93_IGN69.tif": {
+   "path": "/home/yann/RSDATA/LidarHD/LHD_FXX_0922_6276_MNT_O_0M50_LAMB93_IGN69.tif",
+   "sha256": "5f715573222ecf5e43df9237d57045de3a565f1590ccbf98f4899bf0231accef"
+  },
+  "LHD_FXX_0923_6276_MNT_O_0M50_LAMB93_IGN69.tif": {
+   "path": "/home/yann/RSDATA/LidarHD/LHD_FXX_0923_6276_MNT_O_0M50_LAMB93_IGN69.tif",
+   "sha256": "ba570057052c7921fdc7d6238e3852b092eda4fd1a5748906a1b9cf52e09d046"
+  }
+ },
+ "built": "2026-12-20T10:05:11+00:00"
+}

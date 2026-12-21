@@ -13,11 +13,11 @@ device and power state (TODO Section 6).
 
 | pair | matcher | device_s | match_s | tiles | wall_s | points | inliers | AC |
 |---|---|---|---|---|---|---|---|---|
-| c2rd_lidar | disk | 13.0 | 1.0 | 4 | 15.49 | 1160 | 16 | yes |
-| c2rd_lidar | eloftr | 23.3 | 0.0 | 4 | 25.02 | 142 | 12 | yes |
-| c2rd_lidar | matchanything | 23.1 | 0.0 | 4 | 25.8 | 12 | 0 | yes |
-| c2rd_lidar | roma | 94.9 | 0.1 | 4 | 99.8 | 1 | 0 | yes |
-| c2rd_lidar | roma_v2ref | 59.4 | 0.1 | 4 | 62.89 | 0 | 0 | yes |
+| expeSiteAlpha_lidar | disk | 13.0 | 1.0 | 4 | 15.49 | 1160 | 16 | yes |
+| expeSiteAlpha_lidar | eloftr | 23.3 | 0.0 | 4 | 25.02 | 142 | 12 | yes |
+| expeSiteAlpha_lidar | matchanything | 23.1 | 0.0 | 4 | 25.8 | 12 | 0 | yes |
+| expeSiteAlpha_lidar | roma | 94.9 | 0.1 | 4 | 99.8 | 1 | 0 | yes |
+| expeSiteAlpha_lidar | roma_v2ref | 59.4 | 0.1 | 4 | 62.89 | 0 | 0 | yes |
 | s2_ream | disk | 0.3 | 0.7 | 1 | 1.36 | 362 | 240 | yes |
 | s2_ream | eloftr | 0.6 | 0.0 | 1 | 1.19 | 882 | 744 | yes |
 | s2_ream | matchanything | 0.6 | 0.0 | 1 | 1.32 | 1052 | 767 | yes |

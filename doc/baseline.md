@@ -3,9 +3,9 @@
 P0.3 of the work plan (TODO.md): written from
 `~/dev/MCP_geovision/src/geovision/match.py` (221 lines, read 2026-12-20)
 so P12 can reproduce its results with `matchcl`. Geovision item 9
-(`locate_in_reference` backed by RoMa) was done 2026-12-18; the C2RD
+(`locate_in_reference` backed by RoMa) was done 2026-12-18; the expeSiteAlpha
 result is report Section 7.17
-(`~/Documents/LaTex/20261216_PERSO_MCP_Geovision_Study/c2rd.tex`).
+(`~/Documents/LaTex/20261216_PERSO_MCP_Geovision_Study/expeSiteAlpha.tex`).
 
 Nothing here is built by `matchcl`: geovision only detects and calls it.
 
@@ -91,7 +91,7 @@ The pairs:
   lesson: a learned matcher always returns an answer, only an
   independent measure tells a match from a confident mistake.
 
-## The C2RD pair (report Section 7.17)
+## The expeSiteAlpha pair (report Section 7.17)
 
 - Query: the drone's true colour of the targets' window — October 2026,
   0.12 m, 112 m wide, UTM 31N (the cube's 0.03 m bands block-averaged
@@ -116,7 +116,7 @@ Reproduce, through `matchcl`:
 
 - the sample count (`num=5000`) and the balanced-by-certainty sampling
   (P4's `src/sample.c` against RoMa's `sample`, TODO risk 4: compare
-  inlier counts on the C2RD pair);
+  inlier counts on the expeSiteAlpha pair);
 - the resolutions: geovision's `coarse_res=560`, `upsample_res=864`
   map onto `matchcl_match_options_default`'s coarse and upsample
   resolutions; the 1600/3200 px decimation stays geovision's

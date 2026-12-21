@@ -12,7 +12,7 @@ The addon reads both images of a pair on the **current region grid**
 (`image.c`, `Rast_get_d_row`); a map smaller than the region yields
 NULLs outside its extent and a map larger than the region is read where
 the region falls in it, so the harness sets the region to the reference's
-extent: the query of the `c2rd_lidar` pair, smaller than the reference
+extent: the query of the `expeSiteAlpha_lidar` pair, smaller than the reference
 window, is read with NULL margins its validity mask ignores, which is
 the report 7.17's geometry (the query inside a larger searched area).
 Stretching is per band (`image.c`: bands outside 0..255 are stretched
@@ -38,10 +38,10 @@ s2_<date>_B0{2,3,4}.tif`, UInt16, nodata 65535. The three bands are
 stacked per date into one 3-band GeoTIFF (nodata kept); no resampling,
 both dates already share the grid.
 
-## 2. `c2rd_lidar` — cross-modal, drone vs LiDAR HD
+## 2. `expeSiteAlpha_lidar` — cross-modal, drone vs LiDAR HD
 
 The pair of report section 7.17 (geovision placed the drone window on
-the LiDAR hillshade 5.7 m from its own georeferencing, C2RD site,
+the LiDAR hillshade 5.7 m from its own georeferencing, expeSiteAlpha site,
 43.5435 N 5.7580 E).
 
 - Query: the drone's true colour over the targets, from geovision's
@@ -87,7 +87,7 @@ cells of a 2048 x 2048 window, seed 20261014.
 `s2_ream`, one tile: all five matchers match well (362–1052 control
 points, mostly inliers; the per-band stretches are in each `stderr.log`).
 
-`c2rd_lidar`, the full search window (4 tiles): the addon's own result
+`expeSiteAlpha_lidar`, the full search window (4 tiles): the addon's own result
 is weak — `disk` 1160 points but 16 inliers, `eloftr` 142/12,
 `matchanything` 12/0, `roma` 1/0, `roma_v2ref` 0/0. The drone-to-LiDAR
 gap is what the report section 7.17's 5.7 m needed a narrowed search

@@ -9,7 +9,7 @@
 # next to them shows the module-vs-PyTorch differences on the same
 # inputs, i.e. that the dump and the goldens are sane.
 #
-# The module runs on the query's extent (both maps cover it, the c2rd
+# The module runs on the query's extent (both maps cover it, the expeSiteAlpha
 # query is the smaller one inside the reference window). Tile sizes:
 # disk and eloftr/matchanything are dumped at smaller tiles than the
 # campaign's 1024, because their full-resolution intermediates are too
@@ -22,7 +22,7 @@
 # scratch dump is removed after a successful comparison, kept on
 # failure. The script exits non-zero if any run failed.
 #
-# usage: run_ref_goldens.sh [pair ...]    (default: s2_ream c2rd_lidar)
+# usage: run_ref_goldens.sh [pair ...]    (default: s2_ream expeSiteAlpha_lidar)
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 ROOT=$(pwd)
@@ -32,7 +32,7 @@ VENV_REF="$ADDON/venv_ref/bin/python"
 VENV_KORNIA=/home/yann/dev/RS_coreg_LoFTR/venv_kornia/bin/python
 COMP="$ROOT/tests/ref"
 PAIRS=("$@")
-[ ${#PAIRS[@]} -eq 0 ] && PAIRS=(s2_ream c2rd_lidar)
+[ ${#PAIRS[@]} -eq 0 ] && PAIRS=(s2_ream expeSiteAlpha_lidar)
 
 fail=0
 for pair in "${PAIRS[@]}"; do

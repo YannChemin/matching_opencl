@@ -1,0 +1,39 @@
+0..Input bands (R, G, B): <q.1@PERMANENT>, <q.2@PERMANENT>, <q.3@PERMANENT>
+Reading imagery group <img>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+Band <q.1@PERMANENT>: stretch 41.0896 .. 5006.97 (range 0 .. 13522.9)
+Band <q.2@PERMANENT>: stretch 73.9352 .. 4376.65 (range 0 .. 13833.5)
+Band <q.3@PERMANENT>: stretch 48.4464 .. 3512.1 (range 0 .. 13425.5)
+Input bands (R, G, B): <r.1@PERMANENT>, <r.2@PERMANENT>, <r.3@PERMANENT>
+Reading imagery group <r>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+Band <r.1@PERMANENT>: stretch 0.00198548 .. 234.001 (range 0 .. 254)
+Band <r.2@PERMANENT>: stretch 464.675 .. 473.511 (range 463.807 .. 474.651)
+Band <r.3@PERMANENT>: stretch 464.787 .. 479.14 (range 463.807 .. 484.526)
+OpenCL device: Intel(R) Iris(R) Xe Graphics [Intel(R) OpenCL Graphics], 14399 MiB, max buffer 4095 MiB
+Checkpoint </home/yann/models/roma/roma_outdoor.pth>: 541 tensors
+Checkpoint </home/yann/models/roma/dinov2_vitl14_pretrain.pth>: 343 tensors
+Checkpoint </home/yann/models/romav2/romav2_refiners.pt>: 288 tensors
+Matching 4 tile(s) of 1024 x 1024 cells with <roma_v2ref>...
+27..50..73..96..Timing: device stage 59.4 s, matching and filters 0.1 s, for 4 tile(s)
+Dense shift written to <dense_m_dx>, <dense_m_dy>, <dense_m_certainty>, <dense_m_sd>
+0 matches (roma_v2ref); 0 dropped by max_sd=, 0 by max_cycle=, 0 by max_shift=, 0 by tolerance=; 0 refined
+Per tile (superansac, affine model, threshold 0.36): 0 of 0 matches kept
+0 control points after merging 0 sharing a reference cell
+WARNING: No active control point found
+Using native format
+Building topology for vector map <gcp@PERMANENT>...
+Registering primitives...
+
+0 primitives registered
+0 vertices registered
+Topology was built
+Number of nodes: 0
+Number of primitives: 0
+Number of points: 0
+Number of lines: 0
+Number of boundaries: 0
+Number of centroids: 0
+Number of areas: 0
+Number of isles: 0
+99..100

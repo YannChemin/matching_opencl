@@ -1,0 +1,55 @@
+{
+ "pair": "expeSiteAlpha_lidar",
+ "matcher": "matchanything",
+ "module": "i.coregistration.opencl",
+ "module_sha256": "ad4654f272ed90d52618db32edd2ea4cbf408fcabe98b104debc80c17c42f1d7",
+ "options": [
+  "group=img",
+  "reference=r",
+  "points=gcp",
+  "-n",
+  "-o",
+  "--overwrite",
+  "--verbose",
+  "matcher=matchanything"
+ ],
+ "wall_s": 25.8,
+ "region": {
+  "rows": 1506,
+  "cols": 1768,
+  "nsres": 0.12,
+  "ewres": 0.12,
+  "n": 4824953.56,
+  "s": 4824772.84,
+  "e": 722918.06,
+  "w": 722705.9
+ },
+ "n_points": 12,
+ "n_inliers": 0,
+ "upower": [
+  "Device: /org/freedesktop/UPower/devices/battery_BAT1",
+  "state:               fully-charged",
+  "Device: /org/freedesktop/UPower/devices/line_power_ACAD",
+  "online:              yes",
+  "Device: /org/freedesktop/UPower/devices/line_power_ucsi_source_psy_USBC000o001",
+  "online:              no",
+  "Device: /org/freedesktop/UPower/devices/line_power_ucsi_source_psy_USBC000o002",
+  "online:              yes",
+  "Device: /org/freedesktop/UPower/devices/DisplayDevice",
+  "state:               fully-charged"
+ ],
+ "inputs": {
+  "query": {
+   "path": "/home/yann/dev/matching_opencl/tests/golden/pairs/expeSiteAlpha_lidar/query.tif",
+   "sha256": "5d82a67a4bec8d07e1f093453ec69b67d49a4dc9831888ae5426c00ddfee0caa"
+  },
+  "reference": {
+   "path": "/home/yann/dev/matching_opencl/tests/golden/pairs/expeSiteAlpha_lidar/reference.tif",
+   "sha256": "7be2d3019ff71764b075a24c8606449e72f351a06a73165b240a2213900a1d7e"
+  }
+ },
+ "ran": "2026-12-20T10:15:33+00:00",
+ "device_s": 23.1,
+ "match_s": 0.0,
+ "tiles": 4
+}

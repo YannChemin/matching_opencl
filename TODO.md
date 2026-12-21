@@ -113,7 +113,7 @@ client of the library (P11).
 | Current geovision client | `~/dev/MCP_geovision/src/geovision/match.py` | PyTorch RoMa on the CPU (`coarse_res 560`, `upsample_res 864`, `sample(num=5000)`), SIFT first; what P12 replaces |
 | GEMM / attention kernels | `~/dev/i.sam3.opencl` (`gemm_big`), `~/dev/yolo_opencl` (`cmake/embed_kernels.cmake`, `json.c`) | the Iris Xe tuning notes in `~/.claude/CLAUDE.md` apply |
 | Library and packaging models | `~/dev/yolo_opencl`, `~/dev/sam3_opencl` (0.2.0): header, ABI check, Python module, `debian/` | copy their shape |
-| Test pairs | `~/RSDATA` drone mosaics vs LiDAR HD / orthophoto (the C2RD pair geovision used: 5.7 m with a narrowed search), the addon's `tests/eval_synthetic.py` and `eval_basemaps.py` | real cross-sensor pairs, read locally |
+| Test pairs | `~/RSDATA` drone mosaics vs LiDAR HD / orthophoto (the expeSiteAlpha pair geovision used: 5.7 m with a narrowed search), the addon's `tests/eval_synthetic.py` and `eval_basemaps.py` | real cross-sensor pairs, read locally |
 
 ## 2. What moves, what stays
 
@@ -249,7 +249,7 @@ matching_opencl/
 PyTorch is allowed in `tests/` only, never at run time.
 
 1. Build and run the addon as it is today on three tile pairs (a
-   same-sensor pair, the C2RD drone vs LiDAR HD pair, a synthetic warp
+   same-sensor pair, the expeSiteAlpha drone vs LiDAR HD pair, a synthetic warp
    from `tests/eval_synthetic.py`), for each of the five default-licence
    matchers. Save the matches (`struct match` fields), the dense fields
    and the timings (`upower` state logged) as `tests/golden/addon_*`.
@@ -472,7 +472,7 @@ the user. Nothing in this repository depends on geovision.
   (which can use `matchcl.estimate` and `plausible`); `torch`, `PIL` and
   the `~/dev/RoMa` path leave the run time.
 - Test with a fake `matchcl` module, as the delineatecl and flairhubcl
-  tests do; then the C2RD drone vs LiDAR HD pair against the 5.7 m of
+  tests do; then the expeSiteAlpha drone vs LiDAR HD pair against the 5.7 m of
   report Section 7.17.
 
 ## 6. Validation tolerances
@@ -508,7 +508,7 @@ RMSE within 5 % of fp32.
 4. **Balanced sampling.** Geovision uses RoMa's own `sample()`; the addon
    samples the warp by blocks. P4 must reproduce RoMa's behaviour closely
    enough that geovision's results do not change (compare inlier counts
-   on the C2RD pair).
+   on the expeSiteAlpha pair).
 5. **Image sizes.** RoMa runs at fixed coarse / upsample resolutions;
    very elongated images or tiny ones need the tiling and padding rules
    stated in the manual, not silent resizes.

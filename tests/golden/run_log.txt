@@ -9,16 +9,16 @@ s2_ream/matchanything: 1052 points, 767 inliers, {'device_s': 0.6, 'match_s': 0.
 s2_ream/roma: 725 points, 725 inliers, {'device_s': 16.6, 'match_s': 0.0, 'tiles': 1}
 == s2_ream/roma_v2ref 2026-12-20T10:14:03Z
 s2_ream/roma_v2ref: 608 points, 608 inliers, {'device_s': 13.7, 'match_s': 0.0, 'tiles': 1}
-== c2rd_lidar/disk 2026-12-20T10:14:22Z
-c2rd_lidar/disk: 1160 points, 16 inliers, {'device_s': 13.0, 'match_s': 1.0, 'tiles': 4}
-== c2rd_lidar/eloftr 2026-12-20T10:14:39Z
-c2rd_lidar/eloftr: 142 points, 12 inliers, {'device_s': 23.3, 'match_s': 0.0, 'tiles': 4}
-== c2rd_lidar/matchanything 2026-12-20T10:15:05Z
-c2rd_lidar/matchanything: 12 points, 0 inliers, {'device_s': 23.1, 'match_s': 0.0, 'tiles': 4}
-== c2rd_lidar/roma 2026-12-20T10:15:33Z
-c2rd_lidar/roma: 1 points, 0 inliers, {'device_s': 94.9, 'match_s': 0.1, 'tiles': 4}
-== c2rd_lidar/roma_v2ref 2026-12-20T10:17:16Z
-c2rd_lidar/roma_v2ref: 0 points, 0 inliers, {'device_s': 59.4, 'match_s': 0.1, 'tiles': 4}
+== expeSiteAlpha_lidar/disk 2026-12-20T10:14:22Z
+expeSiteAlpha_lidar/disk: 1160 points, 16 inliers, {'device_s': 13.0, 'match_s': 1.0, 'tiles': 4}
+== expeSiteAlpha_lidar/eloftr 2026-12-20T10:14:39Z
+expeSiteAlpha_lidar/eloftr: 142 points, 12 inliers, {'device_s': 23.3, 'match_s': 0.0, 'tiles': 4}
+== expeSiteAlpha_lidar/matchanything 2026-12-20T10:15:05Z
+expeSiteAlpha_lidar/matchanything: 12 points, 0 inliers, {'device_s': 23.1, 'match_s': 0.0, 'tiles': 4}
+== expeSiteAlpha_lidar/roma 2026-12-20T10:15:33Z
+expeSiteAlpha_lidar/roma: 1 points, 0 inliers, {'device_s': 94.9, 'match_s': 0.1, 'tiles': 4}
+== expeSiteAlpha_lidar/roma_v2ref 2026-12-20T10:17:16Z
+expeSiteAlpha_lidar/roma_v2ref: 0 points, 0 inliers, {'device_s': 59.4, 'match_s': 0.1, 'tiles': 4}
 all runs done
 power: yes
 == synthetic/disk 2026-12-20T10:18:21Z

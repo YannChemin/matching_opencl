@@ -6,7 +6,7 @@ Deterministic, no network, reads only from the sources documented in
 doc/pairs.md:
 
 - s2_ream:     ~/RSDATA/REAM_Naval_Base/sentinel2/<date>/s2_<date>_B0*.tif
-- c2rd_lidar:  ~/.cache/geovision/grass/b_{red,green,blue}_*.tif and
+- expeSiteAlpha_lidar:  ~/.cache/geovision/grass/b_{red,green,blue}_*.tif and
                ~/RSDATA/LidarHD/LHD_FXX_{0922,0923}_6276_{MNH,MNS,MNT}_*.tif
 - synthetic:   the cached geovision drone bands at native 0.03 m
 
@@ -33,7 +33,7 @@ HOME = Path(os.environ.get("HOME", str(Path.home())))
 REPO = Path(__file__).resolve().parent.parent.parent
 
 # Pair 2: the query grid and the LiDAR window, doc/pairs.md.
-C2RD_MARGIN_M = 50.0  # the report 7.17's narrowed search
+expeSiteAlpha_MARGIN_M = 50.0  # the report 7.17's narrowed search
 L93_ANCHOR = (921999.75, 6276000.25)  # the 0.5 m tile grid
 LIDAR_NODATA = -9999.0
 
@@ -148,9 +148,9 @@ def hillshade(z, px=0.5, az=315.0, alt=45.0):
     return (np.clip(hs, 0, 1) * 255).astype(np.uint8)
 
 
-def build_c2rd(out):
-    """c2rd_lidar: drone 0.12 m RGB vs LiDAR HD hillshade/MNT/MNS."""
-    d = out / "c2rd_lidar"
+def build_expeSiteAlpha(out):
+    """expeSiteAlpha_lidar: drone 0.12 m RGB vs LiDAR HD hillshade/MNT/MNS."""
+    d = out / "expeSiteAlpha_lidar"
     d.mkdir(parents=True, exist_ok=True)
     sources = {}
 
@@ -173,7 +173,7 @@ def build_c2rd(out):
     # The reference window: the block-averaged query extent plus a margin
     # of whole query pixels (417 x 0.12 m = 50.04 m, the report 7.17's
     # narrowed search), on the query's own pixel grid.
-    margin_px = int(np.ceil(C2RD_MARGIN_M / 0.12))
+    margin_px = int(np.ceil(expeSiteAlpha_MARGIN_M / 0.12))
     qx0, qy1 = qgt[0], qgt[3]
     rx0 = qx0 - margin_px * 0.12
     ry1 = qy1 + margin_px * 0.12
@@ -253,7 +253,7 @@ def build_c2rd(out):
                         gdal.GDT_Float32, np.nan)
 
     (d / "pair.json").write_text(json.dumps({
-        "name": "c2rd_lidar",
+        "name": "expeSiteAlpha_lidar",
         "kind": "cross-modal (drone true colour vs LiDAR HD)",
         "query": "query.tif",
         "reference": "reference.tif",
@@ -268,7 +268,7 @@ def build_c2rd(out):
         "sources": sources,
         "built": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }, indent=1) + "\n")
-    print(f"c2rd_lidar: query {qsize} reference {rsize}")
+    print(f"expeSiteAlpha_lidar: query {qsize} reference {rsize}")
 
 
 # ---------------------------------------------------------------- pair 3
@@ -310,7 +310,7 @@ def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO / "tests/golden/pairs"
     out.mkdir(parents=True, exist_ok=True)
     build_s2(out)
-    build_c2rd(out)
+    build_expeSiteAlpha(out)
     build_synthetic(out)
     print(f"pairs built in {out}")
 
