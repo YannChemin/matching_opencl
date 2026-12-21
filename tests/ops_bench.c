@@ -105,8 +105,8 @@ static void bench_conv5x5(int C, int H, int W, int K, int iters)
 
     printf("%-28s C=%d H=%d W=%d K=%d x%d\n", "conv5x5", C, H, W, K, iters);
     for (i = 0; i < iters; i++)
-        ops_conv2d(&o, in, C, H, W, w, b, K, &g, NULL, NULL, NULL, ACT_NONE,
-                   0, out);
+        ops_conv2d(&o, in, C, H, W, w, b, K, &g, NULL, NULL, NULL, ACT_NONE, 0,
+                   out);
     ocl_check(clFinish(ocl.queue), "clFinish");
     ocl_release(&in);
     ocl_release(&w);
@@ -153,9 +153,8 @@ int main(int argc, char *argv[])
 
     if (getenv("MATCHCL_PROFILE_KERNELS") == NULL ||
         strcmp(getenv("MATCHCL_PROFILE_KERNELS"), "0") == 0) {
-        fprintf(stderr,
-                "ops_bench: set MATCHCL_PROFILE_KERNELS=1 to time the "
-                "kernels\n");
+        fprintf(stderr, "ops_bench: set MATCHCL_PROFILE_KERNELS=1 to time the "
+                        "kernels\n");
         return 1;
     }
     memset(&opts, 0, sizeof(opts));

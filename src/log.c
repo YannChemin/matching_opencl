@@ -25,15 +25,9 @@ void mc_enter(struct matchcl_frame *fr, struct matchcl_ctx *ctx, char *err,
     cur = fr;
 }
 
-void mc_leave(struct matchcl_frame *fr)
-{
-    cur = fr->prev;
-}
+void mc_leave(struct matchcl_frame *fr) { cur = fr->prev; }
 
-struct matchcl_ctx *mc_ctx(void)
-{
-    return cur ? cur->ctx : NULL;
-}
+struct matchcl_ctx *mc_ctx(void) { return cur ? cur->ctx : NULL; }
 
 MC_NORETURN void mc_fatal(const char *fmt, ...)
 {
@@ -59,8 +53,16 @@ static void vlog(int level, const char *fmt, va_list ap)
     struct matchcl_ctx *c = mc_ctx();
     char buf[2048];
 
-    if (!c)
+    if (!c) {
+        /* No API call in progress (standalone tools, unit tests):
+         * warnings and messages go to stderr, the detail levels stay
+         * quiet (no context to ask their verbosity). */
+        if (level > 1)
+            return;
+        vsnprintf(buf, sizeof(buf), fmt, ap);
+        fprintf(stderr, "matchcl: %s%s\n", level == 0 ? "warning: " : "", buf);
         return;
+    }
     if (c->log) {
         vsnprintf(buf, sizeof(buf), fmt, ap);
         c->log(c->log_user, level, buf);
@@ -136,10 +138,7 @@ void *mc_realloc(void *p, size_t n)
     return q;
 }
 
-void mc_free(void *p)
-{
-    free(p);
-}
+void mc_free(void *p) { free(p); }
 
 char *mc_strdup(const char *s)
 {

@@ -132,3 +132,60 @@ empty `$MATCHCL_MODELS`, size printed before starting, the MetaMonitor
 slot written, the sha256 matching; a truncated `.part` resumed and
 still verified; a corrupt `.part` was rejected (`MATCHCL_EIO`) and
 removed.
+
+## P3: device profiles (2026-12-21)
+
+The addon keeps its own `ocl.c`/`ops.c`/`ops.cl`; everything below is
+a library-side change to carry into the addon at P11 (or to keep
+diverging deliberately — the profile machinery has no GRASS
+dependency). The design follows sam3_opencl's `ocl_backend.c` (named
+as the model in TODO section 1): arch detection, the staging buffer,
+the half-precision program and the CPU GEMMs.
+
+- `src/ocl.h` / `src/ocl.c`: rewritten around `struct ocl_opts`
+  (`device`, `platform`, `profile`, `fp16w`). Device query (type,
+  unified memory, global/max allocation, local memory, compute units,
+  WG multiple — an OpenCL 3.0 query defined locally for the 1.2
+  target —, `cl_khr_fp16`/`fp64`/`subgroups`, `cl_khr_pci_bus_info`),
+  detection (`cpu` / `igpu` / removable PCI `egpu` / `dgpu`) with the
+  reason logged (`arch_why`), `profile=` and `$MATCHCL_PROFILE`
+  forcing (an explicit `auto` means detect; a forced profile that
+  differs from the detection is logged, `cpu` on a GPU also warns),
+  per-profile buffer strategies (cpu: `CL_MEM_ALLOC_HOST_PTR`;
+  cpu/igpu: map/unmap transfers; egpu: pinned staging >= 64 KiB;
+  dgpu: plain copies), the half-precision GEMM program
+  (`-DMC_BHALF -DMC_GEMM_ONLY`, built only with `precision=fp16`,
+  fatal on build failure — no silent fallback), the half-buffer
+  registry with `ocl_upload_weight`/`ocl_is_half`/`ocl_allow_half`
+  (`ocl_setarg` refuses half weights to float kernels, fatal) and
+  host-side `ocl_f32_to_f16`/`ocl_f16_to_f32` (round-nearest-even,
+  subnormals). `ocl_release` prunes the registry: a released half
+  buffer's address gets reused by later float buffers.
+- `src/kernels/ops.cl`: `BTYPE`/`LDB`/`LDB4`/`LDB8` storage macros
+  (half or float), the `gemm`/`gemm_big` B operand typed through
+  them, the new `gemm_cpu_t`/`gemm_cpu_n` (no local memory, the full
+  epilogue via `store_one`, float8 fast paths gated on 16-byte
+  alignment), and `MC_GEMM_ONLY` around everything but the GEMMs.
+- `src/ops.h` / `src/ops.c`: the six new kernel handles (contiguous
+  inside `[gemm .. axpby]` so `ops_free` still covers them),
+  `ops_gemm` selecting cpu > big > generic times half or float with
+  the CPU launch geometry, and `ops_run` profiling by wall clock
+  around `clFinish` (rusticl iris event timestamps are wrong) with
+  per-call-site bytes/FLOPs estimates summed into `ops_report()`
+  (MiB, GB/s, GFLOP/s, totals).
+- `src/roma.c` / `src/eloftr.c`: the ten Linear weight matrices go
+  through `ocl_upload_weight` (`load_dev_w`, the `LDW` macro); every
+  other parameter keeps `load_dev`. Biases, norm parameters and all
+  convolution weights stay fp32.
+- `src/log.c`: `vlog` falls back to stderr for warnings and messages
+  when no API call is in progress (standalone tools had them
+  swallowed); GRASS and the public API always have a context, so
+  their behaviour is unchanged.
+- `tests/ops_check.c`: `[profile [precision]]` arguments; the gemm
+  cases round B to half host-side before saving and uploading, so
+  the oracle sees the same values and the comparison stays at the
+  fp32-accumulation tolerance. New `tests/ops_bench.c` (real matcher
+  shapes, `MATCHCL_PROFILE_KERNELS=1`).
+
+Results, test matrix and the benchmarks (mains power, `upower`
+logged): `doc/p3.md`.

@@ -31,10 +31,9 @@
 #include <stdio.h>
 #include <string.h>
 
-
+#include "log.h"
 #include "progress.h"
 #include "roma.h"
-#include "log.h"
 
 #define SETARG(k, i, v) ocl_check(clSetKernelArg(k, i, sizeof(v), &(v)), #k)
 
@@ -583,7 +582,7 @@ void roma_alloc(struct roma_model *m, int H, int W)
 
     if (H % ROMA_MULTIPLE || W % ROMA_MULTIPLE)
         mc_fatal(_("RoMa tile %d x %d is not a multiple of %d"), H, W,
-                      ROMA_MULTIPLE);
+                 ROMA_MULTIPLE);
     m->H = H;
     m->W = W;
     m->hm = H > ROMA_COARSE ? H : ROMA_COARSE;
@@ -804,7 +803,7 @@ static void gp_solve(const float *K, int n, float *F, int d)
             s -= lj[k] * lj[k];
         if (!(s > 0))
             mc_fatal(_("RoMa: Gaussian process kernel not positive "
-                            "definite"));
+                       "definite"));
         L[(size_t)j * n + j] = sqrt(s);
 #pragma omp parallel for schedule(static)
         for (i = j + 1; i < n; i++) {
@@ -968,8 +967,8 @@ static void refine(struct roma_model *m, int s, int hs, int ws, int Hf, int Wf,
     SETARG(m->k_warp, 4, fl);
     SETARG(m->k_warp, 5, m->d_a);
     SETARG(m->k_warp, 6, coff);
-    run(m, m->k_warp, 2, g2, NULL, "roma_warp_sample",
-        8.0 * n * cC + 8.0 * n, 8.0 * n * cC);
+    run(m, m->k_warp, 2, g2, NULL, "roma_warp_sample", 8.0 * n * cC + 8.0 * n,
+        8.0 * n * cC);
     SETARG(m->k_disp, 0, fl);
     SETARG(m->k_disp, 1, cH);
     SETARG(m->k_disp, 2, cW);
@@ -1092,8 +1091,8 @@ static void refine2(struct roma_model *m, int j, int hs, int ws, int Hp, int Wp,
     SETARG(m->k_warp, 4, fl);
     SETARG(m->k_warp, 5, m->d_a);
     SETARG(m->k_warp, 6, coff);
-    run(m, m->k_warp, 2, g2, NULL, "roma_warp_sample",
-        8.0 * n * cC + 8.0 * n, 8.0 * n * cC);
+    run(m, m->k_warp, 2, g2, NULL, "roma_warp_sample", 8.0 * n * cC + 8.0 * n,
+        8.0 * n * cC);
     SETARG(m->k_disp, 0, fl);
     SETARG(m->k_disp, 1, cH);
     SETARG(m->k_disp, 2, cW);

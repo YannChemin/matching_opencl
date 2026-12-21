@@ -16,8 +16,8 @@
 #include <string.h>
 #include <time.h>
 
-#include "ops.h"
 #include "log.h"
+#include "ops.h"
 
 #define SETARG(k, i, v) ocl_setarg((k), (i), sizeof(v), &(v), #k)
 
@@ -37,9 +37,9 @@ void ops_run(struct ocl_backend *ocl, cl_kernel k, int dims, const size_t *g,
     int i;
 
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    ocl_check(clEnqueueNDRangeKernel(ocl->queue, k, dims, NULL, g, l, 0, NULL,
-                                     NULL),
-              what);
+    ocl_check(
+        clEnqueueNDRangeKernel(ocl->queue, k, dims, NULL, g, l, 0, NULL, NULL),
+        what);
     if (!ocl->profile)
         return;
     /* Wall clock around clFinish: on rusticl iris the event timestamps
@@ -70,7 +70,8 @@ void ops_report(void)
         mc_message("%-16s %9.1f ms %8ld calls %10.1f MiB %8.1f GB/s %9.1f "
                    "GFLOP/s",
                    prof[i].what, prof[i].ms, prof[i].calls,
-                   prof[i].bytes / (1 << 20), prof[i].bytes / (prof[i].ms * 1e6),
+                   prof[i].bytes / (1 << 20),
+                   prof[i].bytes / (prof[i].ms * 1e6),
                    prof[i].flops / (prof[i].ms * 1e6));
         ms += prof[i].ms;
         bytes += prof[i].bytes;
@@ -238,8 +239,8 @@ void ops_gemm(struct ops *o, int M, int N, int K, struct opnd A, struct opnd B,
     flops = 2.0 * M * N * K * nb;
     /* Each operand read once and C written once (read too with a
      * residual); a B shared by the whole batch counts once. */
-    bytes = 4.0 * M * K * nb + (half ? 2.0 : 4.0) * K * N *
-                                   ((B.s0 || B.s1) ? nb : 1) +
+    bytes = 4.0 * M * K * nb +
+            (half ? 2.0 : 4.0) * K * N * ((B.s0 || B.s1) ? nb : 1) +
             4.0 * M * N * nb * (R ? 2 : 1) +
             (bias ? 4.0 * (biasrow ? M : N) : 0.0);
     if (cpu) {
@@ -348,8 +349,7 @@ void ops_conv2d(struct ops *o, cl_mem in, int C, int H, int W, cl_mem w,
     cl_kernel k;
 
     if (C % g->groups || K % g->groups)
-        mc_fatal(_("OpenCL: %d -> %d channels in %d groups"), C, K,
-                      g->groups);
+        mc_fatal(_("OpenCL: %d -> %d channels in %d groups"), C, K, g->groups);
     count((long)C * H * W, "convolution input");
     count((long)K * Ho * Wo, "convolution output");
     if (g->kh == 5 && g->kw == 5 && g->sy == 1 && g->sx == 1 && g->py == 2 &&
@@ -536,7 +536,7 @@ void ops_attention(struct ops *o, struct opnd Q, struct opnd K, struct opnd V,
 
     if (d < 1 || d > OPS_MAX_HEAD_DIM)
         mc_fatal(_("OpenCL: attention head dimension %d not in 1..%d"), d,
-                      OPS_MAX_HEAD_DIM);
+                 OPS_MAX_HEAD_DIM);
     SETARG(k, 0, Q.buf);
     SETARG(k, 1, Q.off);
     SETARG(k, 2, Q.ld);
@@ -555,8 +555,7 @@ void ops_attention(struct ops *o, struct opnd Q, struct opnd K, struct opnd V,
     SETARG(k, 15, cs);
     SETARG(k, 16, kmask);
     ops_run(o->ocl, k, 3, gs, ls, "attention",
-            4.0 * nh * (2.0 * Nq * d + 2.0 * Nk * d),
-            4.0 * Nq * Nk * d * nh);
+            4.0 * nh * (2.0 * Nq * d + 2.0 * Nk * d), 4.0 * Nq * Nk * d * nh);
 }
 
 void ops_rope(struct ops *o, cl_mem X, long off, int ld, long rows, int nh,

@@ -14,10 +14,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-
 #include "disk.h"
-#include "progress.h"
 #include "log.h"
+#include "progress.h"
 
 /* Unet(in_features=3, size=5, down=[16, 32, 64, 64, 64],
  * up=[64, 64, 64, 129]): down blocks 0-4 then up blocks 0-3. Each block
@@ -87,7 +86,7 @@ void disk_alloc(struct disk_model *m, int H, int W, int nmax)
 
     if (H % DISK_MULTIPLE || W % DISK_MULTIPLE)
         mc_fatal(_("DISK tile %d x %d is not a multiple of %d"), H, W,
-                      DISK_MULTIPLE);
+                 DISK_MULTIPLE);
     m->H = H;
     m->W = W;
     m->nmax = nmax;

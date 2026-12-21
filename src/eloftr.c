@@ -30,10 +30,9 @@
 #include <stdio.h>
 #include <string.h>
 
-
 #include "eloftr.h"
-#include "progress.h"
 #include "log.h"
+#include "progress.h"
 
 #define SETARG(k, i, v) ocl_check(clSetKernelArg(k, i, sizeof(v), &(v)), #k)
 
@@ -317,7 +316,7 @@ void eloftr_alloc(struct eloftr_model *m, int H, int W)
 
     if (H % ELOFTR_MULTIPLE || W % ELOFTR_MULTIPLE)
         mc_fatal(_("ELoFTR tile %d x %d is not a multiple of %d"), H, W,
-                      ELOFTR_MULTIPLE);
+                 ELOFTR_MULTIPLE);
     m->H = H;
     m->W = W;
     m->h = H / 8;
@@ -544,8 +543,8 @@ static void coarse_match(struct eloftr_model *m)
                 SETARG(k, 3, m->col_m);
                 SETARG(k, 4, m->col_s);
                 /* The block read twice, cm and cs read and written. */
-                run(m, k, 1, &gc, &lc, "eloftr_col_lse",
-                    8.0 * cR * n + 8.0 * n, 4.0 * cR * n);
+                run(m, k, 1, &gc, &lc, "eloftr_col_lse", 8.0 * cR * n + 8.0 * n,
+                    4.0 * cR * n);
             }
             else {
                 k = m->k_conf_row;
@@ -665,8 +664,8 @@ static void fine_match(struct eloftr_model *m)
      * written; the scores cost 2 * 56 * 6400 FLOPs plus the dual
      * softmax and the 3 x 3 stage (kernel constants FC = 64, FS = 8,
      * NP = 64, NQ = 100). */
-    run(m, k, 1, &g, &l, "eloftr_fine",
-        4.0 * m->nm * (164.0 * 64 + 16), 7.4e5 * m->nm);
+    run(m, k, 1, &g, &l, "eloftr_fine", 4.0 * m->nm * (164.0 * 64 + 16),
+        7.4e5 * m->nm);
     ocl_read(m->ocl, m->m_out, 0, m->kp, (size_t)m->nm * 4 * sizeof(float));
     mc_free(cells);
 }

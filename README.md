@@ -44,8 +44,16 @@ Work in progress; TODO.md is the authoritative work plan.
   (`matchcl-download-<file>`); `tests/weights_check.c` passes, and a
   real 4 MiB fetch was verified end to end (download, resume, corrupt
   file rejected).
-- P3..P12 to come — device profiles, sampling and tiling, the
-  full C API, CLI, Python module, packaging, geovision integration.
+- **P3** done — device profiles: `cpu`/`igpu`/`dgpu`/`egpu` detection
+  and `profile=`/`$MATCHCL_PROFILE` forcing with a logged reason,
+  per-profile buffer strategies (pinned staging for eGPU),
+  `precision=fp16` storing the Linear weights as half (arithmetic
+  stays fp32, a half program that will not build fails loudly), the
+  local-memory-free CPU GEMM kernels, and `MATCHCL_PROFILE_KERNELS=1`
+  per-kernel timing with GB/s and GFLOP/s (`tests/ops_bench.c` on the
+  real matcher shapes); see `doc/p3.md`.
+- P4..P12 to come — sampling and tiling, the full C API, CLI, Python
+  module, packaging, geovision integration.
 
 ## Build
 
@@ -59,6 +67,10 @@ needed at run time:
     ./build/robust_check && python3 tests/robust_compare.py
     ./build/weights_check
     venv_ref/bin/python tests/pth_make.py <dir> && ./build/pth_check <dir>
+
+`ops_check` takes `[device [platform [profile [precision]]]]` (P3);
+`MATCHCL_PROFILE_KERNELS=1 ./build/ops_bench` benchmarks the kernel
+variants on the real matcher shapes (mains power, see `doc/p3.md`).
 
 ## Licence
 

@@ -55,9 +55,9 @@ struct ocl_backend {
     char platform_name[256];
     cl_ulong max_alloc;
     cl_ulong global_mem;
-    cl_ulong local_mem;  /* CL_DEVICE_LOCAL_MEM_SIZE. */
+    cl_ulong local_mem;    /* CL_DEVICE_LOCAL_MEM_SIZE. */
     cl_uint compute_units; /* CL_DEVICE_MAX_COMPUTE_UNITS. */
-    size_t wg_multiple;  /* Preferred work-group multiple. */
+    size_t wg_multiple;    /* Preferred work-group multiple. */
     int is_gpu;
     int unified;       /* CL_DEVICE_HOST_UNIFIED_MEMORY. */
     int ext_fp16;      /* cl_khr_fp16 in the device extensions. */

@@ -22,9 +22,9 @@
 /* The kernel sources, embedded as C string literals by CMake
  * (cmake/embed_kernels.cmake) and built as one program: the generic
  * tensor kernels (ops.cl) first, then each model's own. */
-#include "ops_cl.h"
 #include "disk_kernels_cl.h"
 #include "eloftr_kernels_cl.h"
+#include "ops_cl.h"
 #include "roma_kernels_cl.h"
 
 static const char *kernel_sources[] = {
@@ -83,8 +83,7 @@ const char *ocl_errstr(cl_int err)
 void ocl_check(cl_int err, const char *what)
 {
     if (err != CL_SUCCESS)
-        mc_fatal(_("OpenCL: %s failed: %s (%d)"), what, ocl_errstr(err),
-                      err);
+        mc_fatal(_("OpenCL: %s failed: %s (%d)"), what, ocl_errstr(err), err);
 }
 
 static int contains_nocase(const char *hay, const char *needle)
@@ -108,8 +107,10 @@ int ocl_parse_profile(const char *name)
         const char *name;
         int arch;
     } map[] = {
-        {"cpu", OCL_ARCH_CPU},  {"igpu", OCL_ARCH_IGPU},
-        {"dgpu", OCL_ARCH_DGPU}, {"egpu", OCL_ARCH_EGPU},
+        {"cpu", OCL_ARCH_CPU},
+        {"igpu", OCL_ARCH_IGPU},
+        {"dgpu", OCL_ARCH_DGPU},
+        {"egpu", OCL_ARCH_EGPU},
     };
     size_t i;
 
@@ -119,8 +120,8 @@ int ocl_parse_profile(const char *name)
         if (strcmp(name, map[i].name) == 0)
             return map[i].arch;
     mc_fatal(_("Invalid profile option <%s> (auto, cpu, igpu, dgpu, "
-                  "egpu)"),
-                  name);
+               "egpu)"),
+             name);
     return -1; /* not reached */
 }
 
@@ -294,8 +295,8 @@ static int try_device(struct ocl_backend *ocl, const struct candidate *c,
                     &ocl->global_mem, NULL);
     clGetDeviceInfo(c->device, CL_DEVICE_LOCAL_MEM_SIZE, sizeof(cl_ulong),
                     &ocl->local_mem, NULL);
-    clGetDeviceInfo(c->device, CL_DEVICE_MAX_COMPUTE_UNITS,
-                    sizeof(cl_uint), &ocl->compute_units, NULL);
+    clGetDeviceInfo(c->device, CL_DEVICE_MAX_COMPUTE_UNITS, sizeof(cl_uint),
+                    &ocl->compute_units, NULL);
     /* Not defined for CL_TARGET_OPENCL_VERSION 120 (it is an OpenCL
      * 3.0 query); the value stays 0 where the driver refuses it. */
     clGetDeviceInfo(c->device, CL_DEVICE_PREFERRED_WORK_GROUP_SIZE_MULTIPLE,
@@ -350,8 +351,8 @@ static int try_device(struct ocl_backend *ocl, const struct candidate *c,
         const char *src_h = ops_cl;
 
         snprintf(opts_h, sizeof(opts_h), "%s -DMC_BHALF -DMC_GEMM_ONLY", opts);
-        ocl->program_h = clCreateProgramWithSource(ocl->context, 1, &src_h,
-                                                   &len0, &err);
+        ocl->program_h =
+            clCreateProgramWithSource(ocl->context, 1, &src_h, &len0, &err);
         ocl_check(err, "clCreateProgramWithSource (fp16)");
         err = clBuildProgram(ocl->program_h, 1, &c->device, opts_h, NULL, NULL);
         if (err != CL_SUCCESS) {
@@ -418,9 +419,9 @@ void ocl_init(struct ocl_backend *ocl, const struct ocl_opts *opts)
 
     if (n == 0)
         mc_fatal(_("OpenCL: no usable %s device found%s%s"),
-                      device_opt ? device_opt : "auto",
-                      platform_opt ? _(" on platforms matching ") : "",
-                      platform_opt ? platform_opt : "");
+                 device_opt ? device_opt : "auto",
+                 platform_opt ? _(" on platforms matching ") : "",
+                 platform_opt ? platform_opt : "");
 
     /* The same GPU can be exposed by several platforms (e.g. Mesa Clover
      * and rusticl) of which only some compile the kernels: take the
@@ -440,8 +441,8 @@ void ocl_init(struct ocl_backend *ocl, const struct ocl_opts *opts)
     if (i == n)
         mc_fatal(_("OpenCL: kernel build%s failed on every candidate "
                    "device; last build log:\n%s"),
-                      ocl->fp16w ? " (or the fp16 GEMM program)" : "",
-                      log ? log : "");
+                 ocl->fp16w ? " (or the fp16 GEMM program)" : "",
+                 log ? log : "");
     mc_free(log);
 
     mc_message(_("OpenCL device: %s [%s], %lu MiB, max buffer %lu MiB, "
@@ -449,8 +450,8 @@ void ocl_init(struct ocl_backend *ocl, const struct ocl_opts *opts)
                ocl->device_name, ocl->platform_name,
                (unsigned long)(ocl->global_mem >> 20),
                (unsigned long)(ocl->max_alloc >> 20),
-               (unsigned long)(ocl->local_mem >> 10),
-               ocl->compute_units, ocl->unified ? _(", unified memory") : "",
+               (unsigned long)(ocl->local_mem >> 10), ocl->compute_units,
+               ocl->unified ? _(", unified memory") : "",
                ocl->ext_fp16 ? _(", fp16") : "",
                ocl->ext_fp64 ? _(", fp64") : "");
 
@@ -506,10 +507,10 @@ cl_mem ocl_alloc(struct ocl_backend *ocl, size_t n, const char *what)
         n = 4;
     if (n > ocl->max_alloc)
         mc_fatal(_("OpenCL: buffer <%s> needs %lu MiB, more than the "
-                        "device maximum allocation of %lu MiB (reduce "
-                        "batch= or tile_size=)"),
-                      what, (unsigned long)(n >> 20),
-                      (unsigned long)(ocl->max_alloc >> 20));
+                   "device maximum allocation of %lu MiB (reduce "
+                   "batch= or tile_size=)"),
+                 what, (unsigned long)(n >> 20),
+                 (unsigned long)(ocl->max_alloc >> 20));
     /* A CPU device gets buffers in host memory. On an integrated GPU the
      * driver places them: host-allocated buffers made Intel's kernels
      * about 15 % slower; transfers are mapped instead (ocl_write). */
@@ -520,7 +521,7 @@ cl_mem ocl_alloc(struct ocl_backend *ocl, size_t n, const char *what)
         n, NULL, &err);
     if (err != CL_SUCCESS)
         mc_fatal(_("OpenCL: allocating %lu MiB for <%s> failed: %s"),
-                      (unsigned long)(n >> 20), what, ocl_errstr(err));
+                 (unsigned long)(n >> 20), what, ocl_errstr(err));
     return m;
 }
 
@@ -593,8 +594,8 @@ void ocl_read(struct ocl_backend *ocl, cl_mem src, size_t off, void *dst,
     void *p;
 
     if (ocl->arch == OCL_ARCH_CPU || ocl->arch == OCL_ARCH_IGPU) {
-        p = clEnqueueMapBuffer(ocl->queue, src, CL_TRUE, CL_MAP_READ, off, n,
-                               0, NULL, NULL, &err);
+        p = clEnqueueMapBuffer(ocl->queue, src, CL_TRUE, CL_MAP_READ, off, n, 0,
+                               NULL, NULL, &err);
         ocl_check(err, "clEnqueueMapBuffer");
         memcpy(dst, p, n);
         ocl_check(clEnqueueUnmapMemObject(ocl->queue, src, p, 0, NULL, NULL),
@@ -738,7 +739,8 @@ void ocl_allow_half(cl_kernel k)
 void ocl_setarg(cl_kernel k, cl_uint index, size_t size, const void *value,
                 const char *what)
 {
-    if (n_half_bufs && size == sizeof(cl_mem) && ocl_is_half(*(cl_mem *)value)) {
+    if (n_half_bufs && size == sizeof(cl_mem) &&
+        ocl_is_half(*(cl_mem *)value)) {
         int j;
 
         for (j = 0; j < n_half_kernels && half_kernels[j] != k; j++)
@@ -758,8 +760,7 @@ cl_kernel ocl_kernel(struct ocl_backend *ocl, const char *name)
     cl_kernel k = clCreateKernel(ocl->program, name, &err);
 
     if (err != CL_SUCCESS)
-        mc_fatal(_("OpenCL: kernel <%s> not found: %s"), name,
-                      ocl_errstr(err));
+        mc_fatal(_("OpenCL: kernel <%s> not found: %s"), name, ocl_errstr(err));
     return k;
 }
 
@@ -771,11 +772,11 @@ cl_kernel ocl_kernel_h(struct ocl_backend *ocl, const char *name)
     if (!ocl->program_h)
         mc_fatal(_("OpenCL: kernel <%s> requested from the fp16 GEMM "
                    "program, but precision=fp32"),
-                      name);
+                 name);
     k = clCreateKernel(ocl->program_h, name, &err);
     if (err != CL_SUCCESS)
         mc_fatal(_("OpenCL: fp16 kernel <%s> not found: %s"), name,
-                      ocl_errstr(err));
+                 ocl_errstr(err));
     return k;
 }
 
