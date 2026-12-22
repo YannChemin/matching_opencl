@@ -548,3 +548,234 @@ Checked 18 December 2026 against the local trees and `github.com/YannChemin` (al
 
 geovision today runs RoMa through PyTorch on the CPU (`match.py`); that is
 the only PyTorch use this library removes from geovision.
+
+## 10. Session handoff — P11 under way (22 December 2026)
+
+P0–P10 are complete, committed and pushed (`main` = `adb81b9` =
+`origin/main`, the P9 packaging commit). P11 — rewiring the addon
+`~/dev/i.coregistration.opencl` onto the library — is in progress.
+This section is everything the next session needs to take it over.
+
+### 10.1 Where the work stands
+
+Library side (`matching_opencl`, branch `lfs-migrated`, commit
+`6d06bb0`, committed 22 December):
+
+- **Match positions are doubles now.** The matchers interpolate the
+  reference positions to a fraction of a cell (RoMa's `x2` carries
+  sub-float bits); the public `struct matchcl_matches` truncated them
+  to `float`, which the addon's control points (and their `%.4f` CSV
+  columns) would have lost. `x1, y1, x2, y2` are `double *`; `cost`,
+  `sd`, `cycle` stay `float *`. The internal `struct match` was always
+  double, so nothing inside changed: the copy loops in `src/run.c`
+  (`matchcl_match` and `matchcl_match_dense`) store the doubles
+  directly. The sampler (`mc_sample`) keeps its single-precision
+  ranking input — `matchcl_match` casts to temporary float arrays only
+  for the call, so `num=` behaviour is bit-identical to before; the
+  addon never samples (`num=0`). The JSON writer prints the positions
+  with `%.17g` (`json_array_d`), the NPZ entries `x1..y2` are `<f8`,
+  `cost/sd/cycle` stay `<f4`. The CLI CSV keeps `%.9g` (a debug
+  format; the selftest goldens compare within 0.05 px, so they stay
+  valid — no regeneration needed). `python/matchcl.py`: `_Matches`
+  fields are `c_double`, `Matches.xa/ya/xb/yb` are float64 views
+  (`_dview`), `cost/sd/cycle` float32.
+- **Weights download API reshaped for the addon.** The addon keeps its
+  own weights resolution and fatal messages (its pytest suite matches
+  them by regex), so it cannot use library-side orchestration.
+  `matchcl_weights_fetch_paths()` (added earlier the same day for the
+  addon, never released, no test coverage) is **removed** again; in
+  its place: `matchcl_weights_info` gained `url[512]` and `sha256[65]`
+  (the table's metadata — the single source of truth stays in
+  `src/weights.c`), and `matchcl_download(url, path, size, sha256,
+  err, errlen)` is the exported download primitive (frame-wrapped like
+  the other exports: `mc_fatal` inside `download_file()` lands as
+  `MATCHCL_EIO` with the message in the caller's `err`; `mc_fatal`
+  aborts outside a frame, hence the wrapper). `weights_fetch_paths()`
+  in `src/weights.c` is now `static` (only `weights_fetch()` calls it,
+  with no overrides). Why a primitive and not path overrides: the
+  addon's one non-table file is DISK `model=epipolar`
+  (`epipolar-save.pth`, url `https://raw.githubusercontent.com/cvlab-epfl/disk/master/epipolar-save.pth`) —
+  the table describes only `depth-save.pth` (same size, 4375832 bytes;
+  the epipolar size was never verified on this machine), and the
+  addon downloads with its own messages. The addon passes `size=0,
+  sha256=NULL` for epipolar (no checks, as the old addon's download
+  effectively did) and the table's `url/size/sha256` for the standard
+  files (sha checks are the improvement over the old addon).
+  `debian/libmatchcl0.symbols`: `matchcl_download@Base 0.1.0` in,
+  `matchcl_weights_fetch_paths@Base 0.1.0` out. Python: `download()`
+  function in place of `fetch_paths()`, `WeightInfo` gained `url` and
+  `sha256`.
+- **AdaLAM fields and `matchcl_match_dense`** (earlier in P11):
+  `area_ratio, search_expansion, ransac_iters, min_inliers,
+  min_confidence, force_seed_mnn` in `struct matchcl_matcher_options`
+  (applied in the DISK branch after `adalam_defaults`, 0 = default);
+  `matchcl_match_dense(matcher, A, B, opts, &matches, &field, err,
+  errlen)` — one device pass per tile, `num=` refused, multi-tile run
+  fatal, `field` NULL for the non-dense matchers (matches stand);
+  `paths` per-file override in the matcher options (load from given
+  paths). `matchcl_weights_status()` reports the needed files' sizes
+  for the addon's PG_LOAD plan.
+- **All verified green after every change**: clean clang-format and
+  build; pytest 31/31 (`python/`); selftest 11/11 fp32 **and** fp16
+  (`./build/matchcl selftest --dir tests/golden/selftest`);
+  `api_check, estimate_check, weights_check, test_api, tiles_check,
+  sample_check, robust_check` all OK; `pth_check` OK with fixtures
+  from `python3 tests/pth_make.py <dir>`; `ops_check` needs a golden
+  folder from the reference machine (not run here, untouched by these
+  changes). Pixel-exactness spot checks done: the u8→float conversion
+  (`v/255.0f` vs `v*(1.0/255.0)`) is identical for all 256 values;
+  `fill_tile` ≡ the addon's `tile_input`; `matchcl_model_apply` ≡
+  `model_apply`; the library's `run_alloc` H/W logic ≡ the addon's.
+
+Addon side (`~/dev/i.coregistration.opencl`, at `3832275`):
+
+- `estimate.h` and `estimate.c` are **rewritten over
+  `matchcl_estimate`** (uncommitted — the user's uncommitted
+  `CLAUDE.md`/`TODO.md` are doc-only, leave them alone):
+  `struct fit_config {int method, model; double threshold, spacing,
+  gc_radius;}` and `estimate_points(v, n, cfg, win, only_inliers,
+  *rms, *loo_rms)`. It builds map-unit pts + cost from the
+  participants, fills `matchcl_estimate_options` from defaults (the
+  library defaults equal the old `robust_defaults`: confidence 0.99,
+  iters 50/5000, scale_bound 2, gc_lambda 0.1, gc_neighbours 8, seed
+  0x9e3779b97f4a7c15) plus the addon's `spacing = 8*cell`,
+  `gc_radius = 20*cell`; writes back `inlier`/`weight` for the
+  participants, residual for all points via `matchcl_model_apply`
+  (NAN when the fit failed); `*rms` = RMS of the inlier residuals,
+  `*loo_rms` from the non-NaN `est->loo` entries (NAN for homography
+  and failure, as before).
+- **`main.c` is NOT yet rewritten** — that is the next big piece. The
+  old one (1012 lines, at `3832275`) is fully mapped; the design below
+  is settled. The `Makefile` is not yet switched, and the moved files
+  are not yet deleted, so the addon tree currently does not build
+  against anything new (its old self-contained build still works from
+  `3832275`).
+
+### 10.2 The addon rewrite design (settled, verified against the code)
+
+- **Drive the library per tile**: one `matchcl_match_dense` call per
+  addon tile with the exact w×h sub-image, `opts.tile=` the addon's
+  rounded tile, `overlap=0` (single internal tile), dedup off (the
+  addon's `gcp_merge` is the cross-tile dedup; per-tile attribution
+  kept for `tolerance=`). The addon's tile-rect snap-back logic means
+  all tiles are full-size when region ≥ tile, else one partial tile.
+  `run_alloc` computes `H = rows < tile ? round_up(rows, multiple) :
+  tile` — identical to the addon's H/W logic.
+- **Zero-copy views**: `matchcl_image_from_array(MATCHCL_U8, ...)`
+  once per group image (library-owned float buffer, full region); per
+  tile stack a view `{rows=h, cols=w, bands=3, stride=cols_full*3,
+  data=base+(y0*cols+x0)*3, valid=srcvalid+y0*cols+x0, owned=0}`.
+  Matches come back tile-local (add x0/y0, as the old loop did).
+  Dense= Roma runs use `matchcl_match_dense` (raw per-tile field for
+  `dense_add`); everything else `matchcl_match`. The field is packed
+  w×h (`dx[y * t->w + x]`) — exactly what `dense_add` expects.
+- **`multiple`/`dense`/`has_sd`** from `matchcl_matcher_info` (equal
+  to the old constants: eloftr 32, roma 8, disk 16).
+- **Weights flow (new main.c)**: keep the addon's own resolution
+  semantics and fatal messages — `checkpoint=` → file 0 override
+  (missing → "Checkpoint <%s> not found"); `weights_dir=` →
+  per-matcher rules (disk/eloftr/ma: file 0; roma: files 0+1;
+  matchanything_roma: file 0 only from the MATCHANYTHING dir, dino
+  from `ROMA_MODELS_DIR` ignoring weights_dir; roma_v2ref: files 0+1
+  from dir, refiners always from `ROMAV2_MODELS_DIR`); resolution
+  uses `<NAME>_MODELS_DIR`/`~/models/<name>` — NOT `MATCHCL_MODELS`.
+  Missing + matchanything_roma opt-in → the addon's licence fatal
+  ("not downloaded automatically"); missing + `-o` → "Checkpoint <%s>
+  not found and -o given" (checked before any fetch call); `checkpoint=`
+  given skips the opt-in check. Otherwise download each missing file
+  with `matchcl_download()`: url/size/sha256 from
+  `matchcl_weights_status()` (the addon knows the table indices:
+  v2ref=[roma, dino, refiners], roma=[roma, dino], eloftr=[model],
+  ma=[model], ma_roma=[ckpt, dino], disk=[depth]; disk epipolar is
+  the addon's own url, size 0, sha NULL). `rc != MATCHCL_OK` →
+  `G_fatal_error("%s", err)` (the library messages are the old
+  download.c ones). `I_COREGISTRATION_OPENCL_ROMA_CERT` →
+  `opts.min_cert`. PG_LOAD plan = sum of the needed files' `size`.
+- **Ordering (test "exactly 3")**: weights resolve/fetch → image
+  loading (group 3-band check) → ctx create → matcher load. A garbage
+  checkpoint fails from `matchcl_matcher_load` (the library pth
+  message contains "checkpoint" — test regex satisfied).
+- **Cycles**: pass `opts.max_cycle = max_cycle / cell` (map units →
+  cells) when `max_cycle=` given; the library switches the reverse
+  warp on and filters in cells; the addon keeps its own map-unit
+  filter, drop counts and cycle column (its `ncyc` will undercount —
+  cosmetic, tests only check vector rows). `matches->cycle == NULL`
+  (max_cycle=0) → `g.cycle = NAN`. The library fixes the reverse-warp
+  buffers on the matcher's first run: a run with `max_cycle=` after
+  one without fatals — harmless (fresh process per run, uniform opts).
+- **Progress/timing**: keep the addon's `progress.c` (`image.c` owns
+  PG_READ internally). New main.c: `PG_TILE` around each per-tile
+  library call, `PG_MATCH` around the addon's glue, `PG_BUILD` around
+  ctx+matcher load, `PG_LOAD` planned around the matcher load. The
+  timing line "Timing: device stage X s, matching and filters Y s"
+  stays (`tests/pairs/run_pair.py` greps it); `points.csv` is the
+  contract.
+- **Context options**: `device=`/`platform=` → `matchcl_ctx_options`;
+  new `profile=`/`precision=` options parsed via
+  `matchcl_profile_parse`/`matchcl_precision_parse`; `metamonitor=0`,
+  `progress=NULL`; log callback: level 0 → `G_warning`, 1 →
+  `G_message`, 2–3 dropped. Errors via err buffer → `G_fatal_error`.
+- **Estimate glue**: the region block becomes one
+  `estimate_points(..., &rms, &loo)` call (design in 10.1).
+- **Dropped, note in `doc/sync.md`**: `I_COREGISTRATION_OPENCL_DUMP`
+  (library has `MATCHCL_DUMP` env) and `ops_report()` (not exposed);
+  the addon's "Checkpoint <…>: N tensors" line (library pth loader
+  does not print it — informational); `tests/robust_test.py` (skips
+  forever: its `robust_check` binary tested moved code — remove it
+  with the moved-code check helpers); `tests/reference_compare*.py`
+  are dump-based dev aids — leave, note the dump moved to
+  `MATCHCL_DUMP`.
+- **Makefile**: `EXTRA_LIBS`/`LIBES` via
+  `pkg-config --cflags --libs matchcl`; drop OCLLIB/-lcurl/OpenCL bits
+  and the kernel-embedding (`_cl.h`) rules and the ops_check/robust_check
+  targets. Build: `make MODULE_TOPDIR=/usr/local/grass86` with
+  `PKG_CONFIG_PATH=/home/yann/dev/matching_opencl/build` (the build
+  tree has `matchcl.pc`); test runs need
+  `LD_LIBRARY_PATH=/home/yann/dev/matching_opencl/build` (the debs are
+  built but NOT installed; rebuilding them after the API changes needs
+  sudo — `dpkg-buildpackage` in `matching_opencl`, then install
+  `libmatchcl0`+`libmatchcl-dev`).
+- **Delete with `git rm`** (all moved to the library): adalam, disk,
+  download, eloftr, matcher*, maxflow, models, ocl_backend, ops,
+  pth_loader, robust, roma (.c/.h and *.cl). Keep: `image.c`, `gcp.c`,
+  `dense.c`, `estimate.c`, `main.c`, `progress.c` (+ headers) — all
+  verified self-contained (no includes of moved headers).
+
+### 10.3 Verification after the rewrite
+
+1. The addon pytest suite (`tests/i_coregistration_opencl_test.py`):
+   error regexes "exactly 3", "points=", "contradict", "not found",
+   "not downloaded automatically", "max_sd=", "max_cycle=",
+   "checkpoint"; `test_matchanything_offline` asserts tmp_path stays
+   empty; cycle tests at :380-441.
+2. Goldens: rerun `tests/pairs/run_pair.py` into
+   `/tmp/opencode/p11_golden/` and diff `points.csv` (byte-exact) and
+   the dense rasters against `tests/golden/addon_*/` (the
+   `expeSiteAlpha` header-only roma_v2ref case included; `/tmp` is
+   nearly full — use `/tmp/opencode`; a 1.9 GB golden backup is in
+   `~/backups/matching_opencl_golden_20261221/`).
+3. Synthetic suite if feasible (`tests/pairs/run_synthetic_all.sh`).
+4. `doc/sync.md`: add the P11 section (mapping + the dropped items
+   above).
+5. Commit and push both repos (the user authorized
+   "once you complete the step git push everything").
+
+### 10.4 Git and machine state (22 December, shutdown time)
+
+- `matching_opencl`: branch `lfs-migrated` (= `main` + 3 commits,
+  **not pushed**: `f162925` unignore large test data, `5c8a830` .npy
+  test data via LFS, `6d06bb0` P11 prep doubles + download
+  primitive). `main` = `adb81b9` = `origin/main`. The push carries
+  ~301 MB of LFS `.npy` objects — try it, an interrupted LFS push is
+  resumable. **140 untracked files, ~1.5 GB** under `tests/golden/`
+  (the dense `*.tif` goldens; `.gitattributes` marks `*.tif` and
+  `*.npy` as LFS) — commit them via LFS when there is time, and
+  consider whether `lfs-migrated` should then be merged into `main`.
+- `i.coregistration.opencl`: at `3832275`; the rewritten
+  `estimate.c`/`estimate.h` were committed as a WIP (the tree does
+  not build until `main.c`/`Makefile` follow); the user's
+  uncommitted `CLAUDE.md`/`TODO.md` were left untouched. Installed
+  addon binary `/usr/local/grass86/bin/i.coregistration.opencl` is
+  still the old self-contained build (2026-12-02).
+- No docker/schroot/podman; `unshare -Ur` works. geovision never
+  builds/installs matchcl.
