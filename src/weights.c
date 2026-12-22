@@ -263,17 +263,28 @@ void matchcl_default_models_dir(char *buf, size_t len)
     }
 }
 
-enum matchcl_weights_state weights_state(const struct weights_file *f)
+enum matchcl_weights_state weights_state_at(const struct weights_file *f,
+                                            const char *path)
 {
-    char path[PATH_MAX];
-
-    weights_path(f, path, sizeof(path));
     if (file_exists(path))
         return MATCHCL_W_PRESENT;
     return f->optin ? MATCHCL_W_OPTIN : MATCHCL_W_MISSING;
 }
 
-int weights_fetch(enum weights_matcher m, int offline)
+enum matchcl_weights_state weights_state(const struct weights_file *f)
+{
+    char path[PATH_MAX];
+
+    weights_path(f, path, sizeof(path));
+    return weights_state_at(f, path);
+}
+
+/* The fetch itself: paths[i] overrides the file weights_files()
+ * reports at index i (NULL: resolved as usual). Only weights_fetch()
+ * calls it, with no override; the public download primitive is
+ * matchcl_download(). */
+static int weights_fetch_paths(enum weights_matcher m, const char *const *paths,
+                               int offline)
 {
     const struct weights_file *const *files;
     char optin_path[PATH_MAX];
@@ -287,7 +298,10 @@ int weights_fetch(enum weights_matcher m, int offline)
         const struct weights_file *f = files[i];
         char path[PATH_MAX];
 
-        weights_path(f, path, sizeof(path));
+        if (paths && paths[i])
+            snprintf(path, sizeof(path), "%s", paths[i]);
+        else
+            weights_path(f, path, sizeof(path));
         if (file_exists(path))
             continue;
         if (f->optin) {
@@ -317,4 +331,9 @@ int weights_fetch(enum weights_matcher m, int offline)
                      "weights/matchanything_roma.ckpt from it at <%s>"),
                    optin_path, MA_ROMA_DRIVE, optin_path);
     return optin ? MATCHCL_EOPTIN : rc;
+}
+
+int weights_fetch(enum weights_matcher m, int offline)
+{
+    return weights_fetch_paths(m, NULL, offline);
 }

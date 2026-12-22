@@ -117,6 +117,9 @@ enum matchcl_weights_state {
 /* One weight file of a matcher. */
 typedef struct matchcl_weights_info {
     char path[PATH_MAX]; /* where the file is, or where a fetch puts it */
+    char url[512];       /* where a download gets it from ("" when it is
+                          * never downloaded, as the opt-in file) */
+    char sha256[65];     /* its digest, or "" when unknown */
     enum matchcl_weights_state state;
     long long size; /* expected size in bytes, 0 when unknown */
 } matchcl_weights_info;
@@ -141,6 +144,21 @@ MATCHCL_EXPORT int matchcl_weights_status(enum matchcl_matcher matcher,
  * context and report on stderr until P6 gives them one. */
 MATCHCL_EXPORT int matchcl_weights_fetch(enum matchcl_matcher matcher,
                                          int offline);
+
+/* Download url to path: a partial file is resumed, one MetaMonitor
+ * slot (https://github.com/YannChemin/MetaMonitor) follows the
+ * download, and progress goes to stderr. The size is checked when it
+ * is non-zero, the sha256 when it is given (NULL: no check). Returns
+ * MATCHCL_OK, or MATCHCL_EINVAL / MATCHCL_EIO with the message in err
+ * (a download that fails, a wrong size or a digest mismatch are
+ * fatal to the library, and land here as the error). The addon runs
+ * with this: its checkpoint= and weights_dir= options resolve the
+ * files themselves and download the missing ones with it, taking the
+ * url, the size and the sha256 of the standard files from
+ * matchcl_weights_status(). */
+MATCHCL_EXPORT int matchcl_download(const char *url, const char *path,
+                                    long long size, const char *sha256,
+                                    char *err, size_t errlen);
 
 /* Robust estimation of a 2D transformation from matches (P5). The
  * estimation needs no device and no context: it is plain arithmetic on
@@ -430,6 +448,30 @@ struct matchcl_matcher_options {
     int features;
     /* DISK: heatmap score threshold (0: 0, the addon's default). */
     float threshold;
+    /* DISK's AdaLAM filtering, the addon's area_ratio=,
+     * search_expansion=, ransac_iters=, min_inliers=,
+     * min_confidence= and -m: 0 takes each default (kornia's, with
+     * the repository's overrides); force_seed_mnn is 0 or 1. The
+     * other matchers ignore them. */
+    double area_ratio;
+    double search_expansion;
+    int ransac_iters;
+    int min_inliers;
+    double min_confidence;
+    int force_seed_mnn;
+    /* Per-file weights paths: one entry per weight file of the
+     * matcher, in the order matchcl_weights_count() and
+     * matchcl_weights_status() report them (roma_v2ref:
+     * roma_outdoor.pth, dinov2_vitl14_pretrain.pth,
+     * romav2_refiners.pt; roma: the first two; matchanything_roma:
+     * matchanything_roma.ckpt, dinov2_vitl14_pretrain.pth; the
+     * others one file). NULL entries (or a NULL array) resolve that
+     * file as usual ($MATCHCL_MODELS, then the matcher's variable,
+     * then $HOME/models); a given path is loaded from there, and
+     * matchcl_download() downloads a missing file to it. The addon
+     * runs with this: its checkpoint= and weights_dir= options fix
+     * the paths. */
+    const char *const *paths;
 };
 
 MATCHCL_EXPORT void
@@ -445,11 +487,12 @@ struct matchcl_matcher_info {
 };
 
 /* Load the weights of a matcher onto the device of ctx: the files are
- * resolved (matchcl_weights_status says where they are), opened,
- * uploaded and closed again; the matcher holds no file afterwards. A
- * missing file is MATCHCL_ENOENT (the message says to fetch it), a
- * missing opt-in file MATCHCL_EOPTIN. Returns MATCHCL_OK or a
- * MATCHCL_E* code with the message in err.
+ * resolved (matchcl_weights_status says where they are, or
+ * opts->paths fixes them), opened, uploaded and closed again; the
+ * matcher holds no file afterwards. A missing file is MATCHCL_ENOENT
+ * (the message says to fetch it), a missing opt-in file
+ * MATCHCL_EOPTIN. Returns MATCHCL_OK or a MATCHCL_E* code with the
+ * message in err.
  *
  * The first run on a matcher fixes its tile geometry (the work buffers
  * are allocated once, as in the addon): a later run with another tile
@@ -507,12 +550,15 @@ matchcl_match_options_default(struct matchcl_match_options *o);
 /* The matches of a run, in cells of the two images: (x1, y1) in A (the
  * image to co-register), (x2, y2) in B (the reference), cost (lower is
  * better), and the predicted standard deviation and the cycle error in
- * cells where the matcher gives them (NULL otherwise). The arrays are
- * contiguous and owned by the matches. */
+ * cells where the matcher gives them (NULL otherwise). The positions
+ * are doubles: the matchers interpolate the reference positions to a
+ * fraction of a cell, and callers that carry them on (control points,
+ * residuals) must not lose those bits. The arrays are contiguous and
+ * owned by the matches. */
 struct matchcl_matches {
     int n;
-    float *x1, *y1;
-    float *x2, *y2;
+    double *x1, *y1;
+    double *x2, *y2;
     float *cost;
     float *sd;
     float *cycle;
@@ -558,6 +604,27 @@ MATCHCL_EXPORT int matchcl_dense(matchcl_matcher *matcher,
                                  size_t errlen);
 
 MATCHCL_EXPORT void matchcl_field_free(struct matchcl_field *field);
+
+/* Match A onto B and give the run's raw dense field in one device
+ * pass: the same matches as matchcl_match() (the same filters; num=
+ * is not applied here, 0 keeps every match), and, for the Roma
+ * family, the matcher's own field of the run's single tile -- for
+ * every cell of A, the shift to B in cells (dx[y * cols + x]), its
+ * certainty, and the predicted standard deviation where the matcher
+ * gives one (NULL otherwise); cells with no match carry a NAN shift
+ * and a 0 certainty. The run must be a single tile (overlap=0 and
+ * both images within tile=); a multi-tile run is MATCHCL_EINVAL, and
+ * a matcher that gives no dense field leaves *field NULL with the
+ * matches standing. The addon runs with this, tile by tile: it blends
+ * the tiles and writes the rasters itself, and a separate
+ * matchcl_dense() call would run the device stage twice. */
+MATCHCL_EXPORT int matchcl_match_dense(matchcl_matcher *matcher,
+                                       const struct matchcl_image *A,
+                                       const struct matchcl_image *B,
+                                       const struct matchcl_match_options *opts,
+                                       struct matchcl_matches **matches,
+                                       struct matchcl_field **field, char *err,
+                                       size_t errlen);
 
 /* matchcl_estimate over the matches of a run: the points (x1, y1, x2,
  * y2) map A onto B, the costs rank them for PROSAC. A fit that finds no

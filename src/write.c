@@ -50,6 +50,19 @@ static void json_array(FILE *f, const char *name, const float *v, int n,
     fprintf(f, "]%s\n", comma ? "," : "");
 }
 
+/* The positions, as doubles: %.17g so that the cells the matchers
+ * interpolated survive the round trip. */
+static void json_array_d(FILE *f, const char *name, const double *v, int n,
+                         int comma)
+{
+    int i;
+
+    fprintf(f, "  \"%s\": [", name);
+    for (i = 0; i < n; i++)
+        fprintf(f, "%s%.17g", i ? ", " : "", v[i]);
+    fprintf(f, "]%s\n", comma ? "," : "");
+}
+
 int matchcl_write_json(const struct matchcl_matches *matches, const char *path,
                        char *err, size_t errlen)
 {
@@ -65,10 +78,10 @@ int matchcl_write_json(const struct matchcl_matches *matches, const char *path,
         return MATCHCL_EIO;
     }
     fprintf(f, "{\n  \"n\": %d,\n", matches->n);
-    json_array(f, "x1", matches->x1, matches->n, 1);
-    json_array(f, "y1", matches->y1, matches->n, 1);
-    json_array(f, "x2", matches->x2, matches->n, 1);
-    json_array(f, "y2", matches->y2, matches->n, 1);
+    json_array_d(f, "x1", matches->x1, matches->n, 1);
+    json_array_d(f, "y1", matches->y1, matches->n, 1);
+    json_array_d(f, "x2", matches->x2, matches->n, 1);
+    json_array_d(f, "y2", matches->y2, matches->n, 1);
     json_array(f, "cost", matches->cost, matches->n,
                matches->sd || matches->cycle);
     if (matches->sd)
@@ -152,16 +165,17 @@ static void zb_u32(struct zipbuf *b, uint32_t v)
 
 /* One stored .npy entry: the NumPy v1.0 header (the dict, then spaces
  * and a newline, so the data starts at a multiple of 64) over the
- * little-endian floats. */
-static void npy_blob(struct zipbuf *out, const float *v, int n)
+ * little-endian values, floats or doubles. */
+static void npy_blob(struct zipbuf *out, const void *v, int n, int dbl)
 {
     char header[512];
     int body, pad, hlen;
     struct zipbuf npy = {0};
 
     body = snprintf(header, sizeof(header),
-                    "{'descr': '<f4', 'fortran_order': False, 'shape': (%d, )}",
-                    n);
+                    "{'descr': '<f%d', 'fortran_order': False, "
+                    "'shape': (%d, )}",
+                    dbl ? 8 : 4, n);
     pad = (64 - ((10 + body + 1) % 64)) % 64;
     hlen = body + pad + 1;
     zb_put(&npy, "\x93NUMPY", 6);
@@ -176,7 +190,7 @@ static void npy_blob(struct zipbuf *out, const float *v, int n)
     header[pad] = '\n';
     zb_put(&npy, header, (size_t)pad + 1);
     if (n)
-        zb_put(&npy, v, (size_t)n * sizeof(*v));
+        zb_put(&npy, v, (size_t)n * (dbl ? sizeof(double) : sizeof(float)));
     if (npy.err)
         out->err = 1;
     else
@@ -184,10 +198,12 @@ static void npy_blob(struct zipbuf *out, const float *v, int n)
     free(npy.p);
 }
 
-/* One archive entry of the matches. */
+/* One archive entry of the matches: the positions as doubles, the
+ * scores as floats. */
 struct npy_entry {
     const char *name;
-    const float *v;
+    const void *v;
+    int dbl;
 };
 
 int matchcl_write_npz(const struct matchcl_matches *matches, const char *path,
@@ -203,15 +219,15 @@ int matchcl_write_npz(const struct matchcl_matches *matches, const char *path,
         set_err(err, errlen, "matches and path must not be NULL");
         return MATCHCL_EINVAL;
     }
-    entries[nent++] = (struct npy_entry){"x1.npy", matches->x1};
-    entries[nent++] = (struct npy_entry){"y1.npy", matches->y1};
-    entries[nent++] = (struct npy_entry){"x2.npy", matches->x2};
-    entries[nent++] = (struct npy_entry){"y2.npy", matches->y2};
-    entries[nent++] = (struct npy_entry){"cost.npy", matches->cost};
+    entries[nent++] = (struct npy_entry){"x1.npy", matches->x1, 1};
+    entries[nent++] = (struct npy_entry){"y1.npy", matches->y1, 1};
+    entries[nent++] = (struct npy_entry){"x2.npy", matches->x2, 1};
+    entries[nent++] = (struct npy_entry){"y2.npy", matches->y2, 1};
+    entries[nent++] = (struct npy_entry){"cost.npy", matches->cost, 0};
     if (matches->sd)
-        entries[nent++] = (struct npy_entry){"sd.npy", matches->sd};
+        entries[nent++] = (struct npy_entry){"sd.npy", matches->sd, 0};
     if (matches->cycle)
-        entries[nent++] = (struct npy_entry){"cycle.npy", matches->cycle};
+        entries[nent++] = (struct npy_entry){"cycle.npy", matches->cycle, 0};
 
     /* The local headers and the data ... */
     for (i = 0; i < nent && !zip.err; i++) {
@@ -232,7 +248,7 @@ int matchcl_write_npz(const struct matchcl_matches *matches, const char *path,
         zb_u16(&zip, 0); /* extra field */
         zb_put(&zip, entries[i].name, (size_t)namelen);
         mark = zip.n;
-        npy_blob(&zip, entries[i].v, matches->n);
+        npy_blob(&zip, entries[i].v, matches->n, entries[i].dbl);
         if (!zip.err) {
             size[i] = (uint32_t)(zip.n - mark);
             crc[i] = crc32(zip.p + mark, size[i]);

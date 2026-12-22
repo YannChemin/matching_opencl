@@ -47,6 +47,7 @@ __all__ = [
     "estimate",
     "weights_status",
     "fetch",
+    "download",
     "list_devices",
     "models_dir",
     "version",
@@ -148,6 +149,13 @@ class _MatcherOptions(ctypes.Structure):
         ("min_cert", ctypes.c_float),
         ("features", ctypes.c_int),
         ("threshold", ctypes.c_float),
+        ("area_ratio", ctypes.c_double),
+        ("search_expansion", ctypes.c_double),
+        ("ransac_iters", ctypes.c_int),
+        ("min_inliers", ctypes.c_int),
+        ("min_confidence", ctypes.c_double),
+        ("force_seed_mnn", ctypes.c_int),
+        ("paths", ctypes.POINTER(ctypes.c_char_p)),
     ]
 
 
@@ -209,10 +217,10 @@ class _Estimate(ctypes.Structure):
 class _Matches(ctypes.Structure):
     _fields_ = [
         ("n", ctypes.c_int),
-        ("x1", ctypes.POINTER(ctypes.c_float)),
-        ("y1", ctypes.POINTER(ctypes.c_float)),
-        ("x2", ctypes.POINTER(ctypes.c_float)),
-        ("y2", ctypes.POINTER(ctypes.c_float)),
+        ("x1", ctypes.POINTER(ctypes.c_double)),
+        ("y1", ctypes.POINTER(ctypes.c_double)),
+        ("x2", ctypes.POINTER(ctypes.c_double)),
+        ("y2", ctypes.POINTER(ctypes.c_double)),
         ("cost", ctypes.POINTER(ctypes.c_float)),
         ("sd", ctypes.POINTER(ctypes.c_float)),
         ("cycle", ctypes.POINTER(ctypes.c_float)),
@@ -254,6 +262,8 @@ except (OSError, ValueError, AttributeError):
 class _WeightsInfo(ctypes.Structure):
     _fields_ = [
         ("path", ctypes.c_char * _PATH_MAX),
+        ("url", ctypes.c_char * 512),
+        ("sha256", ctypes.c_char * 65),
         ("state", ctypes.c_int),  # enum matchcl_weights_state
         ("size", ctypes.c_longlong),
     ]
@@ -297,6 +307,15 @@ _lib.matchcl_weights_status.argtypes = [_c_int, ctypes.POINTER(_WeightsInfo),
 _lib.matchcl_weights_status.restype = _c_int
 _lib.matchcl_weights_fetch.argtypes = [_c_int, _c_int]
 _lib.matchcl_weights_fetch.restype = _c_int
+_lib.matchcl_download.argtypes = [
+    _c_str,
+    _c_str,
+    ctypes.c_longlong,
+    _c_str,
+    _c_str,
+    _c_sz,
+]
+_lib.matchcl_download.restype = _c_int
 _lib.matchcl_model_parse.argtypes = [_c_str]
 _lib.matchcl_model_parse.restype = _c_int
 _lib.matchcl_method_parse.argtypes = [_c_str]
@@ -378,6 +397,13 @@ _lib.matchcl_dense.argtypes = [ctypes.c_void_p, ctypes.POINTER(_Image),
                                ctypes.POINTER(ctypes.POINTER(_Field)),
                                _c_str, _c_sz]
 _lib.matchcl_dense.restype = _c_int
+_lib.matchcl_match_dense.argtypes = [ctypes.c_void_p, ctypes.POINTER(_Image),
+                                     ctypes.POINTER(_Image),
+                                     ctypes.POINTER(_MatchOptions),
+                                     ctypes.POINTER(ctypes.POINTER(_Matches)),
+                                     ctypes.POINTER(ctypes.POINTER(_Field)),
+                                     _c_str, _c_sz]
+_lib.matchcl_match_dense.restype = _c_int
 _lib.matchcl_field_free.argtypes = [ctypes.POINTER(_Field)]
 _lib.matchcl_write_json.argtypes = [ctypes.POINTER(_Matches), _c_str, _c_str,
                                     _c_sz]
@@ -535,21 +561,29 @@ def _fview(ptr, n):
         ctypes.cast(ptr, ctypes.POINTER(ctypes.c_float)), shape=(n,))
 
 
+def _dview(ptr, n):
+    if not ptr:
+        return None
+    return np.ctypeslib.as_array(
+        ctypes.cast(ptr, ctypes.POINTER(ctypes.c_double)), shape=(n,))
+
+
 class Matches:
     """The matches of a run, in cells: the numpy views xa, ya (in A) and
-    xb, yb (in B), cost (lower is better), and sd and cycle where the
-    matcher gives them (None otherwise). The views reference the
-    library's arrays: they are valid while the Matches object is, and
-    freed by close() (and by __del__ as a backstop)."""
+    xb, yb (in B) -- float64, the cells the matchers interpolated to a
+    fraction of one -- cost (lower is better), and sd and cycle where
+    the matcher gives them (None otherwise), float32. The views
+    reference the library's arrays: they are valid while the Matches
+    object is, and freed by close() (and by __del__ as a backstop)."""
 
     def __init__(self, p):
         self._p = p
         c = p.contents
         self.n = c.n
-        self.xa = _fview(c.x1, self.n)
-        self.ya = _fview(c.y1, self.n)
-        self.xb = _fview(c.x2, self.n)
-        self.yb = _fview(c.y2, self.n)
+        self.xa = _dview(c.x1, self.n)
+        self.ya = _dview(c.y1, self.n)
+        self.xb = _dview(c.x2, self.n)
+        self.yb = _dview(c.y2, self.n)
         self.cost = _fview(c.cost, self.n)
         self.sd = _fview(c.sd, self.n)
         self.cycle = _fview(c.cycle, self.n)
@@ -864,12 +898,22 @@ class Context:
         return _lib.matchcl_ctx_profile_reason(self._ctx).decode()
 
     def load(self, matcher="roma_v2ref", min_cert=0.0, features=0,
-             threshold=0.0):
+             threshold=0.0, paths=None, area_ratio=0.0, search_expansion=0.0,
+             ransac_iters=0, min_inliers=0, min_confidence=0.0,
+             force_seed_mnn=0):
         """Load a matcher's weights onto the device: a Matcher. The
         matcher holds the context alive; min_cert, features and
-        threshold are the matcher options (0 takes the defaults)."""
+        threshold are the matcher options (0 takes the defaults), the
+        AdaLAM options are DISK's (0 takes each default), and paths
+        gives the weights of each file (weights_status' order; None
+        entries resolve as usual)."""
         return Matcher(self, matcher, min_cert=min_cert, features=features,
-                       threshold=threshold)
+                       threshold=threshold, paths=paths,
+                       area_ratio=area_ratio,
+                       search_expansion=search_expansion,
+                       ransac_iters=ransac_iters, min_inliers=min_inliers,
+                       min_confidence=min_confidence,
+                       force_seed_mnn=force_seed_mnn)
 
     def close(self):
         if getattr(self, "_ctx", None):
@@ -922,13 +966,28 @@ class Matcher:
     images. The matcher holds its context alive; freed by close() and
     by __del__ as a backstop. Close a matcher before its context."""
 
-    def __init__(self, ctx, name, min_cert=0.0, features=0, threshold=0.0):
+    def __init__(self, ctx, name, min_cert=0.0, features=0, threshold=0.0,
+                 paths=None, area_ratio=0.0, search_expansion=0.0,
+                 ransac_iters=0, min_inliers=0, min_confidence=0.0,
+                 force_seed_mnn=0):
         self._ctx = ctx  # keep the context alive
         opts = _MatcherOptions()
         _lib.matchcl_matcher_options_default(ctypes.byref(opts))
         opts.min_cert = float(min_cert)
         opts.features = int(features)
         opts.threshold = float(threshold)
+        opts.area_ratio = float(area_ratio)
+        opts.search_expansion = float(search_expansion)
+        opts.ransac_iters = int(ransac_iters)
+        opts.min_inliers = int(min_inliers)
+        opts.min_confidence = float(min_confidence)
+        opts.force_seed_mnn = int(force_seed_mnn)
+        path_arr = None
+        if paths is not None:
+            # The load is synchronous: the array lives through the call.
+            path_arr = (ctypes.c_char_p * len(paths))(
+                *[p.encode() if isinstance(p, str) else p for p in paths])
+            opts.paths = path_arr
         err = _errbuf()
         m = ctypes.c_void_p()
         rc = _lib.matchcl_matcher_load(ctx._ctx, _matcher_kind(name),
@@ -1014,6 +1073,39 @@ class Matcher:
         opts.window = int(window)
         return self._run(a, b, valid, valid_b, opts, dense=True)
 
+    def match_dense(self, a, b, valid=None, valid_b=None, tile=1024,
+                    overlap=0, certainty=0.0, max_cycle=0.0, window=0,
+                    dedup_radius=0):
+        """Match image a onto image b and give the run's raw dense field
+        in one device pass: a (Matches, Field or None) pair. The run
+        must be a single tile (overlap=0 and the images within tile=);
+        a matcher that gives no dense field leaves the Field None. The
+        field is the matcher's own output for the tile, not blended --
+        see the C API."""
+        ia = _ImageRef(a, valid)
+        ib = _ImageRef(b, valid_b)
+        opts = _MatchOptions()
+        _lib.matchcl_match_options_default(ctypes.byref(opts))
+        opts.tile = int(tile)
+        opts.overlap = int(overlap)
+        opts.certainty = float(certainty)
+        opts.max_cycle = float(max_cycle)
+        opts.window = int(window)
+        opts.dedup_radius = int(dedup_radius)
+        err = _errbuf()
+        try:
+            ms = ctypes.POINTER(_Matches)()
+            f = ctypes.POINTER(_Field)()
+            rc = _lib.matchcl_match_dense(
+                self._m, ctypes.byref(ia.img), ctypes.byref(ib.img),
+                ctypes.byref(opts), ctypes.byref(ms), ctypes.byref(f), err,
+                ctypes.sizeof(err))
+            _check(rc, err)
+            return Matches(ms), (Field(f) if f else None)
+        finally:
+            ia.close()
+            ib.close()
+
     def write_json(self, matches, path):
         """The matches as JSON."""
         err = _errbuf()
@@ -1050,13 +1142,16 @@ class Matcher:
 
 
 class WeightInfo:
-    """One weight file of a matcher: where it is, its state ("missing",
-    "present" or "optin") and its expected size in bytes."""
+    """One weight file of a matcher: where it is, where a download gets
+    it from and its digest ("" when never downloaded), its state
+    ("missing", "present" or "optin") and its expected size in bytes."""
 
-    def __init__(self, path, state, size):
+    def __init__(self, path, state, size, url="", sha256=""):
         self.path = path
         self.state = state
         self.size = size
+        self.url = url
+        self.sha256 = sha256
 
     def __repr__(self):
         return "WeightInfo(%r, %r, %d)" % (self.path, self.state, self.size)
@@ -1081,7 +1176,9 @@ def weights_status(matcher=None):
                        _WEIGHT_STATES[infos[i].state]
                        if 0 <= infos[i].state < len(_WEIGHT_STATES)
                        else str(infos[i].state),
-                       infos[i].size)
+                       infos[i].size,
+                       infos[i].url.decode("utf-8", "replace"),
+                       infos[i].sha256.decode("utf-8", "replace"))
             for i in range(n)
         ]
     return out[matcher] if matcher is not None else out
@@ -1099,6 +1196,25 @@ def fetch(matcher=None, offline=False):
         rc = _lib.matchcl_weights_fetch(_matcher_kind(name), int(bool(offline)))
         if rc != OK:
             raise Error(rc, _msg(err) if err.value else "fetch failed")
+    return OK
+
+
+def download(url, path, size=0, sha256=None):
+    """Download url to path: a partial file is resumed, progress goes
+    to stderr, the size is checked when non-zero and the sha256 when
+    given (None: no check). The addon runs with this, its checkpoint=
+    and weights_dir= options resolving the files themselves and taking
+    the url, size and sha256 of the standard ones from
+    weights_status(). Raises Error on a download that fails, a wrong
+    size or a digest mismatch."""
+    err = _errbuf(1024)
+    rc = _lib.matchcl_download(
+        url.encode() if isinstance(url, str) else url,
+        path.encode() if isinstance(path, str) else path, size,
+        sha256.encode() if isinstance(sha256, str) else sha256, err,
+        ctypes.sizeof(err))
+    if rc != OK:
+        raise Error(rc, _msg(err) if err.value else "download failed")
     return OK
 
 

@@ -10,6 +10,7 @@ libmatchcl.so.0 libmatchcl0 #MINVER#
  matchcl_ctx_profile_reason@Base 0.1.0
  matchcl_default_models_dir@Base 0.1.0
  matchcl_dense@Base 0.1.0
+ matchcl_download@Base 0.1.0
  matchcl_estimate@Base 0.1.0
  matchcl_estimate_free@Base 0.1.0
  matchcl_estimate_matches@Base 0.1.0
@@ -19,6 +20,7 @@ libmatchcl.so.0 libmatchcl0 #MINVER#
  matchcl_image_from_array@Base 0.1.0
  matchcl_list_devices@Base 0.1.0
  matchcl_match@Base 0.1.0
+ matchcl_match_dense@Base 0.1.0
  matchcl_match_options_default@Base 0.1.0
  matchcl_matcher_free@Base 0.1.0
  matchcl_matcher_info@Base 0.1.0

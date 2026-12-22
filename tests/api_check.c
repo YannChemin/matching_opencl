@@ -223,21 +223,22 @@ static void test_estimate_matches(void)
     struct matchcl_estimate *est = NULL;
     double X, Y;
     int i, n = 64;
-    float *buf = malloc((size_t)n * 5 * sizeof(float));
-    float *x1 = buf, *y1 = buf ? buf + n : NULL;
-    float *x2 = y1 ? y1 + n : NULL;
-    float *y2 = x2 ? x2 + n : NULL;
-    float *cost = y2 ? y2 + n : NULL;
+    double *dbuf = malloc((size_t)n * 4 * sizeof(double));
+    float *buf = malloc((size_t)n * sizeof(float));
+    double *x1 = dbuf, *y1 = dbuf ? dbuf + n : NULL;
+    double *x2 = y1 ? y1 + n : NULL;
+    double *y2 = x2 ? x2 + n : NULL;
+    float *cost = buf;
 
-    if (!cost) {
+    if (!y2 || !cost) {
         CHECK(0, "out of memory in the test itself");
         return;
     }
     for (i = 0; i < n; i++) {
-        x1[i] = (float)((i * 37) % 500) + 0.5f;
-        y1[i] = (float)((i * 53) % 480) + 0.5f;
-        x2[i] = x1[i] + 13.0f; /* a pure translation, exactly */
-        y2[i] = y1[i] - 7.0f;
+        x1[i] = (i * 37) % 500 + 0.5;
+        y1[i] = (i * 53) % 480 + 0.5;
+        x2[i] = x1[i] + 13.0; /* a pure translation, exactly */
+        y2[i] = y1[i] - 7.0;
         cost[i] = 0.5f;
     }
     ms.n = n;
@@ -281,7 +282,8 @@ static void test_estimate_matches(void)
     CHECK(matchcl_estimate_matches(&ms, &eo, &est, err, sizeof(err)) ==
               MATCHCL_EINVAL,
           "incomplete matches must fail");
-    free(x1);
+    free(dbuf);
+    free(buf);
 }
 
 /* ---- the contexts ------------------------------------------------------ */

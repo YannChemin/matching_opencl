@@ -1654,11 +1654,11 @@ static int compare_matches(const struct matchcl_matches *run,
         int jb = -1;
 
         for (j = 0; j < ngold; j++) {
-            double d = fabsf(run->x1[i] - gm->x1[j]);
+            double d = fabs(run->x1[i] - gm->x1[j]);
 
-            d = fmax(d, fabsf(run->y1[i] - gm->y1[j]));
-            d = fmax(d, fabsf(run->x2[i] - gm->x2[j]));
-            d = fmax(d, fabsf(run->y2[i] - gm->y2[j]));
+            d = fmax(d, fabs(run->y1[i] - gm->y1[j]));
+            d = fmax(d, fabs(run->x2[i] - gm->x2[j]));
+            d = fmax(d, fabs(run->y2[i] - gm->y2[j]));
             if (d < best) {
                 best = d;
                 jb = j;
@@ -1674,9 +1674,8 @@ static int compare_matches(const struct matchcl_matches *run,
     free(used);
     if (npaired)
         *npaired = npaired_run;
-    if (!fp16 &&
-        (nrun - npaired_run > 0.01 * nrun + 0.5 ||
-         ngold - npaired_gold > 0.01 * ngold + 0.5)) {
+    if (!fp16 && (nrun - npaired_run > 0.01 * nrun + 0.5 ||
+                  ngold - npaired_gold > 0.01 * ngold + 0.5)) {
         snprintf(err, errlen,
                  "%d of %d run and %d of %d golden matches pair within "
                  "0.05 px (beyond 1%% left over)",
@@ -1749,9 +1748,8 @@ struct dense_diff {
  * ~1e-2, and Section 6 promises fp16 the median shift and the RMSE
  * only. */
 static int compare_dense(const struct matchcl_field *f,
-                         const struct img_geo *geo, const char *base,
-                         int fp16, struct dense_diff *dd, char *err,
-                         size_t errlen)
+                         const struct img_geo *geo, const char *base, int fp16,
+                         struct dense_diff *dd, char *err, size_t errlen)
 {
     char path[PATH_MAX + 32];
     int gr = 0, gc = 0, i, n = 0;
@@ -2125,8 +2123,7 @@ static int cmd_selftest(const struct globals *g)
 
                     gold_free(&gm);
                     if (rc2 != MATCHCL_OK) {
-                        fprintf(stderr,
-                                "selftest: FAIL %s matches: %s\n", name,
+                        fprintf(stderr, "selftest: FAIL %s matches: %s\n", name,
                                 err);
                         failed++;
                         goto next;

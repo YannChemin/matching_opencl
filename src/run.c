@@ -379,10 +379,10 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
         }
         ms->n = keep;
         if (keep) {
-            float *x1 = mc_calloc((size_t)keep, sizeof(*x1));
-            float *y1 = mc_calloc((size_t)keep, sizeof(*y1));
-            float *x2 = mc_calloc((size_t)keep, sizeof(*x2));
-            float *y2 = mc_calloc((size_t)keep, sizeof(*y2));
+            double *x1 = mc_calloc((size_t)keep, sizeof(*x1));
+            double *y1 = mc_calloc((size_t)keep, sizeof(*y1));
+            double *x2 = mc_calloc((size_t)keep, sizeof(*x2));
+            double *y2 = mc_calloc((size_t)keep, sizeof(*y2));
             float *cost = mc_calloc((size_t)keep, sizeof(*cost));
             float *sd =
                 w->m.has_sd ? mc_calloc((size_t)keep, sizeof(*sd)) : NULL;
@@ -396,10 +396,10 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
 
                 if (!survives(m, o))
                     continue;
-                x1[k] = (float)m->x1;
-                y1[k] = (float)m->y1;
-                x2[k] = (float)m->x2;
-                y2[k] = (float)m->y2;
+                x1[k] = m->x1;
+                y1[k] = m->y1;
+                x2[k] = m->x2;
+                y2[k] = m->y2;
                 cost[k] = m->cost;
                 if (sd)
                     sd[k] = m->sd;
@@ -410,8 +410,10 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
             if (o->num > 0 && keep > o->num) {
                 struct sample_opts so;
                 float *cert = mc_calloc((size_t)keep, sizeof(*cert));
+                float *sx1, *sy1, *sx2, *sy2;
                 int *idx = mc_calloc((size_t)keep, sizeof(*idx));
-                float *tx1, *ty1, *tx2, *ty2, *tcost, *tsd, *tcycle;
+                double *tx1, *ty1, *tx2, *ty2;
+                float *tcost, *tsd, *tcycle;
                 int n_out = 0;
 
                 sample_opts_init(&so);
@@ -420,8 +422,25 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
                     so.seed = (unsigned)o->seed;
                 for (i = 0; i < keep; i++)
                     cert[i] = 1.0f - cost[i];
-                mc_sample(keep, x1, y1, x2, y2, cert, &so, idx, &n_out);
+                /* The sampler ranks in cells of one precision; it keeps
+                 * its single-precision input, the positions come out
+                 * whole. */
+                sx1 = mc_calloc((size_t)keep, sizeof(*sx1));
+                sy1 = mc_calloc((size_t)keep, sizeof(*sy1));
+                sx2 = mc_calloc((size_t)keep, sizeof(*sx2));
+                sy2 = mc_calloc((size_t)keep, sizeof(*sy2));
+                for (i = 0; i < keep; i++) {
+                    sx1[i] = (float)x1[i];
+                    sy1[i] = (float)y1[i];
+                    sx2[i] = (float)x2[i];
+                    sy2[i] = (float)y2[i];
+                }
+                mc_sample(keep, sx1, sy1, sx2, sy2, cert, &so, idx, &n_out);
                 mc_free(cert);
+                mc_free(sx1);
+                mc_free(sy1);
+                mc_free(sx2);
+                mc_free(sy2);
                 /* The draws come back ascending; compact in that order. */
                 tx1 = mc_calloc((size_t)n_out, sizeof(*tx1));
                 ty1 = mc_calloc((size_t)n_out, sizeof(*ty1));
@@ -719,4 +738,215 @@ void matchcl_field_free(struct matchcl_field *field)
     mc_free(field->cert);
     mc_free(field->sd);
     free(field);
+}
+
+/* ---- matchcl_match_dense --------------------------------------------- */
+
+/* One tile's matches and its raw field in one device pass: the addon's
+ * tile loop calls this per tile (it blends the tiles and writes the
+ * rasters itself, and a separate matchcl_dense() would run the device
+ * stage twice). The field is the matcher's own output for the tile,
+ * w x h packed as field() writes it; matchers without one keep NULL
+ * buffers and are simply not asked. */
+static int match_dense_tile_fn(void *user, int i, int x0, int y0, int w, int h,
+                               struct match_list *ml)
+{
+    struct run_state *rs = user;
+    struct matcher_tile mt;
+
+    tile_prepare(rs, &mt, i, x0, y0, w, h);
+    if (rs->m->field)
+        rs->m->field(rs->m, &mt, rs->fdx, rs->fdy, rs->fce, rs->fsd);
+    return rs->m->match(rs->m, &mt, ml);
+}
+
+MATCHCL_EXPORT int matchcl_match_dense(matchcl_matcher *matcher,
+                                       const struct matchcl_image *A,
+                                       const struct matchcl_image *B,
+                                       const struct matchcl_match_options *opts,
+                                       struct matchcl_matches **out,
+                                       struct matchcl_field **field, char *err,
+                                       size_t errlen)
+{
+    struct matchcl_frame fr;
+    struct matchcl_matcher_s *w = (struct matchcl_matcher_s *)matcher;
+    /* The options, copied out before the frame goes in (as in
+     * matchcl_match()). */
+    struct matchcl_match_options copt_store;
+    const struct matchcl_match_options *o;
+    struct matchcl_matches *volatile ms = NULL;
+    struct matchcl_field *volatile f = NULL;
+    struct run_state *volatile rs = NULL;
+    struct tiles_plan plan;
+    struct tiles_opts topts;
+    volatile int code = MATCHCL_EINTERNAL;
+    volatile int keep = 0; /* counted between setjmp() and longjmp() */
+    size_t n;
+    int i;
+
+    if (!w) {
+        set_err(err, errlen, "matcher must not be NULL");
+        return MATCHCL_EINVAL;
+    }
+    if (!out || !field) {
+        set_err(err, errlen, "matches and field must not be NULL");
+        return MATCHCL_EINVAL;
+    }
+    *out = NULL;
+    *field = NULL;
+    if (bad_images(A, B, err, errlen))
+        return MATCHCL_EINVAL;
+    matchcl_match_options_default(&copt_store);
+    if (opts)
+        copt_store = *opts;
+    o = &copt_store;
+    if (bad_options(o, err, errlen))
+        return MATCHCL_EINVAL;
+    if (bad_overlap(o, w->m.multiple, err, errlen))
+        return MATCHCL_EINVAL;
+    if (o->num > 0) {
+        set_err(err, errlen,
+                "num= does not apply here (0: keep every match); sample "
+                "with matchcl_match()");
+        return MATCHCL_EINVAL;
+    }
+
+    rs = calloc(1, sizeof(*rs));
+    if (!rs) {
+        set_err(err, errlen, "out of memory");
+        return MATCHCL_ENOMEM;
+    }
+    rs->A = A;
+    rs->B = B;
+    rs->m = &w->m;
+
+    mc_enter(&fr, w->ctx, err, errlen);
+    if (setjmp(fr.jb)) {
+        matchcl_matches_free(ms);
+        matchcl_field_free(f);
+        if (rs) {
+            mc_free(rs->img1);
+            mc_free(rs->img2);
+            mc_free(rs->v1);
+            mc_free(rs->v2);
+            mc_free(rs->ml.v);
+            mc_free(rs->fdx);
+            mc_free(rs->fdy);
+            mc_free(rs->fce);
+            mc_free(rs->fsd);
+            free(rs);
+        }
+        mm_fail(w->ctx, "match_dense");
+        progress_reset();
+        mc_leave(&fr);
+        return code;
+    }
+
+    tiles_plan_init(&plan, A->cols, A->rows,
+                    o->tile > 0 ? o->tile : MATCHCL_TILE_DEFAULT, o->overlap,
+                    w->m.multiple);
+    if (plan.ntiles != 1) {
+        code = MATCHCL_EINVAL;
+        mc_fatal(_("matchcl_match_dense() needs a single tile (overlap=0 "
+                   "and the images within tile=); this run plans %d tiles: "
+                   "use matchcl_match() and matchcl_dense(), or call this "
+                   "tile by tile"),
+                 plan.ntiles);
+    }
+    run_alloc(w, &plan, A->rows, A->cols, o->max_cycle > 0);
+    rs->H = w->H;
+    rs->W = w->W;
+    rs->img1 = mc_calloc(3 * (size_t)rs->H * rs->W, sizeof(*rs->img1));
+    rs->img2 = mc_calloc(3 * (size_t)rs->H * rs->W, sizeof(*rs->img2));
+    rs->v1 = mc_calloc((size_t)rs->H * rs->W, sizeof(*rs->v1));
+    rs->v2 = mc_calloc((size_t)rs->H * rs->W, sizeof(*rs->v2));
+    /* The single tile is the whole image: the raw field is its rows x
+     * cols, packed as the matcher's field() writes it. */
+    n = (size_t)A->rows * A->cols;
+    if (w->dense) {
+        rs->fdx = mc_calloc(n, sizeof(*rs->fdx));
+        rs->fdy = mc_calloc(n, sizeof(*rs->fdy));
+        rs->fce = mc_calloc(n, sizeof(*rs->fce));
+        if (w->m.has_sd)
+            rs->fsd = mc_calloc(n, sizeof(*rs->fsd));
+    }
+
+    progress_reset();
+    progress_plan(PG_MATCH, (double)plan.ntiles);
+    topts.dedup_radius = o->dedup_radius;
+    tiles_run(&plan, &topts, match_dense_tile_fn, rs, &rs->ml);
+
+    /* The matches, with matchcl_match()'s filters (no sampling: num=
+     * is refused above). */
+    for (i = 0; i < rs->ml.n; i++)
+        keep += survives(&rs->ml.v[i], o);
+    ms = calloc(1, sizeof(*ms));
+    if (!ms) {
+        code = MATCHCL_ENOMEM;
+        mc_fatal("out of memory");
+    }
+    ms->n = keep;
+    if (keep) {
+        double *x1 = mc_calloc((size_t)keep, sizeof(*x1));
+        double *y1 = mc_calloc((size_t)keep, sizeof(*y1));
+        double *x2 = mc_calloc((size_t)keep, sizeof(*x2));
+        double *y2 = mc_calloc((size_t)keep, sizeof(*y2));
+        float *cost = mc_calloc((size_t)keep, sizeof(*cost));
+        float *sd = w->m.has_sd ? mc_calloc((size_t)keep, sizeof(*sd)) : NULL;
+        float *cycle =
+            o->max_cycle > 0 ? mc_calloc((size_t)keep, sizeof(*cycle)) : NULL;
+        int k = 0;
+
+        for (i = 0; i < rs->ml.n; i++) {
+            const struct match *m = &rs->ml.v[i];
+
+            if (!survives(m, o))
+                continue;
+            x1[k] = m->x1;
+            y1[k] = m->y1;
+            x2[k] = m->x2;
+            y2[k] = m->y2;
+            cost[k] = m->cost;
+            if (sd)
+                sd[k] = m->sd;
+            if (cycle)
+                cycle[k] = m->cycle;
+            k++;
+        }
+        ms->x1 = x1;
+        ms->y1 = y1;
+        ms->x2 = x2;
+        ms->y2 = y2;
+        ms->cost = cost;
+        ms->sd = sd;
+        ms->cycle = cycle;
+    }
+    mc_free(rs->ml.v); /* the matches are copied out */
+    rs->ml.v = NULL;
+
+    if (w->dense) {
+        f = calloc(1, sizeof(*f));
+        if (!f) {
+            code = MATCHCL_ENOMEM;
+            mc_fatal("out of memory");
+        }
+        f->rows = A->rows;
+        f->cols = A->cols;
+        f->dx = mc_calloc(n, sizeof(*f->dx));
+        f->dy = mc_calloc(n, sizeof(*f->dy));
+        f->cert = mc_calloc(n, sizeof(*f->cert));
+        if (w->m.has_sd)
+            f->sd = mc_calloc(n, sizeof(*f->sd));
+        memcpy(f->dx, rs->fdx, n * sizeof(*f->dx));
+        memcpy(f->dy, rs->fdy, n * sizeof(*f->dy));
+        memcpy(f->cert, rs->fce, n * sizeof(*f->cert));
+        if (f->sd)
+            memcpy(f->sd, rs->fsd, n * sizeof(*f->sd));
+    }
+
+    progress_finish();
+    mc_leave(&fr);
+    *out = ms;
+    *field = f;
+    return MATCHCL_OK;
 }

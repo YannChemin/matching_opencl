@@ -49,8 +49,11 @@ const struct weights_file *const *weights_files(enum weights_matcher m, int *n);
 void weights_path(const struct weights_file *f, char *path, size_t n);
 
 /* State of one file: present where weights_path() resolves it, else
- * opt-in or missing. */
+ * opt-in or missing. weights_state_at() asks about one given path
+ * instead (the path overrides of matchcl_matcher_load). */
 enum matchcl_weights_state weights_state(const struct weights_file *f);
+enum matchcl_weights_state weights_state_at(const struct weights_file *f,
+                                            const char *path);
 
 /* Download the missing files a matcher's licence allows (never an
  * opt-in file), checking size and sha256, with progress; offline (or
