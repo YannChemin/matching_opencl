@@ -1,9 +1,0 @@
-prefix=/usr
-libdir=${prefix}/lib/x86_64-linux-gnu
-includedir=${prefix}/include
-
-Name: matchcl
-Description: Learned image matching (RoMa, Efficient LoFTR, MatchAnything, DISK) and robust estimation with OpenCL
-Version: 0.1.2
-Libs: -L${libdir} -lmatchcl
-Cflags: -I${includedir}

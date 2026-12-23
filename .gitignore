@@ -10,6 +10,21 @@ debian/files
 debian/*.substvars
 debian/*.log
 debian/*debhelper*
+# The per-package staging trees, which is what dh packs each .deb from: a
+# build unpacks the compiled library, the headers, the man pages and a
+# DEBIAN/control into debian/<package>/, so a `git add -A` run while a
+# build is going commits 62 binary files (23 December 2026, pushed as
+# 12d7884 and a3956f9). dh_clean removes the trees when the build ends,
+# which is why the next git status looks clean while HEAD keeps them.
+debian/libmatchcl0/
+debian/libmatchcl-dev/
+debian/matchcl/
+debian/python3-matchcl/
+debian/*-dbgsym/
+# What dpkg-deb and dpkg-genchanges write, in the repo or one level up.
+*.deb
+*.buildinfo
+*.changes
 tests/golden/scratch/
 # The big test data, kept on disk and out of git: the reference .npy
 # goldens (tests/ref/reference_compare*.py regenerate them), the
