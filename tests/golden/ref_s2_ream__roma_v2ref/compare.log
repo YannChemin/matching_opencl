@@ -1,0 +1,14 @@
+p0_v2s4 flow     max 2.921e-05 cells  p99 8.345e-06  median 4.172e-06  > 0.1: 0.000 %
+p0_v2s4 conf     max |diff| 8.545e-04  p99 3.624e-04  median 6.199e-06  relative 9.600e-06
+p0_v2s2 flow     max 3.922e-04 cells  p99 2.503e-05  median 8.345e-06  > 0.1: 0.000 %
+p0_v2s2 conf     max |diff| 8.163e-04  p99 3.414e-04  median 7.749e-06  relative 9.224e-06
+p0_v2s1 flow     max 9.847e-03 cells  p99 5.007e-05  median 1.252e-05  > 0.1: 0.000 %
+p0_v2s1 conf     max |diff| 8.087e-04  p99 3.395e-04  median 7.629e-06  relative 9.151e-06
+p1_v2s4 flow     max 1.502e-05 cells  p99 7.510e-06  median 2.503e-06  > 0.1: 0.000 %
+p1_v2s4 conf     max |diff| 4.387e-04  p99 1.221e-04  median 4.649e-06  relative 1.153e-05
+p1_v2s2 flow     max 8.011e-05 cells  p99 1.609e-05  median 5.007e-06  > 0.1: 0.000 %
+p1_v2s2 conf     max |diff| 1.133e-03  p99 1.221e-04  median 5.722e-06  relative 2.814e-05
+p1_v2s1 flow     max 1.402e-04 cells  p99 3.219e-05  median 1.001e-05  > 0.1: 0.000 %
+p1_v2s1 conf     max |diff| 1.030e-03  p99 1.202e-04  median 5.722e-06  relative 2.565e-05
+final flow       max 1.402e-04 cells  p99 3.219e-05  median 1.001e-05  > 0.1: 0.000 %
+final cert       max |diff| 8.672e-06  p99 3.278e-06  median 1.229e-07  relative 9.032e-06

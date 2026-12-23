@@ -1,0 +1,9 @@
+backbone_0             max |diff| 1.915e-06  relative 3.339e-06
+backbone_1             max |diff| 1.378e-06  relative 2.435e-06
+coarse_0               max |diff| 6.688e-05  relative 5.078e-06
+coarse_1               max |diff| 5.251e-05  relative 3.691e-06
+coarse matches         module 255, reference 255, common 255
+match confidence       max |diff| 1.132e-05  relative 1.155e-05
+fine_0                 max |diff| 9.537e-05  relative 1.792e-06
+fine_1                 max |diff| 1.183e-04  relative 2.312e-06
+fine matches           255: max |diff| 1.562e-05 px, p99 6.565e-06, > 1e-3: 0

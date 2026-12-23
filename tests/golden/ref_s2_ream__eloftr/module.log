@@ -1,0 +1,19 @@
+   0%Input bands (R, G, B): <q.1@PERMANENT>, <q.2@PERMANENT>, <q.3@PERMANENT>
+Reading imagery group <img>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+Input bands (R, G, B): <r.1@PERMANENT>, <r.2@PERMANENT>, <r.3@PERMANENT>
+Reading imagery group <r>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+OpenCL device: Intel(R) Iris(R) Xe Graphics [Intel(R) OpenCL Graphics],
+14399 MiB, max buffer 4095 MiB
+Matching 4 tile(s) of 256 x 256 cells with <eloftr>...
+  17%  25%  34%  43%1586 matches (eloftr); 0 dropped by max_sd=, 0 by max_cycle=, 0 by
+max_shift=, 0 by tolerance=; 1115 refined
+Per tile (superansac, affine model, threshold 30): 1347 of 1586 matches
+kept
+1385 control points after merging 201 sharing a reference cell
+Shift source -> reference: median east -2.319, north 1.697 map units
+(median absolute deviation 2.374, 2.723)
+Building topology for vector map <gcp@PERMANENT>...
+Registering primitives...
+  99% 100%

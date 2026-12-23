@@ -1,0 +1,7 @@
+backbone_0             max |diff| 7.741e-06  relative 1.392e-05
+backbone_1             max |diff| 2.313e-05  relative 4.101e-05
+coarse_0               max |diff| 1.034e-04  relative 9.774e-06
+coarse_1               max |diff| 1.100e-04  relative 1.017e-05
+coarse matches         module 0, reference 0, common 0
+fine_0                 max |diff| 3.442e-04  relative 7.370e-06
+fine_1                 max |diff| 1.082e-03  relative 2.440e-05

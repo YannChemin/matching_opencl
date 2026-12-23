@@ -1,0 +1,21 @@
+   0%Input bands (R, G, B): <q.1@PERMANENT>, <q.2@PERMANENT>, <q.3@PERMANENT>
+Reading imagery group <img>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+Input bands (R, G, B): <r.1@PERMANENT>, <r.2@PERMANENT>, <r.3@PERMANENT>
+Reading imagery group <r>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+OpenCL device: Intel(R) Iris(R) Xe Graphics [Intel(R) OpenCL Graphics],
+14399 MiB, max buffer 4095 MiB
+Matching 70 tile(s) of 128 x 128 cells with <disk>...
+   9%  11%  13%  15%  17%  19%  21%  23%  25%  27%  29%  31%  33%  35%  37%  39%  41%  43%  45%  47%  49%  51%  53%  55%  57%  59%  61%  63%  65%  67%3565 matches (disk); 0 dropped by max_sd=, 0 by max_cycle=, 0 by
+max_shift=, 0 by tolerance=; 805 refined
+Per tile (superansac, affine model, threshold 0.36): 252 of 3565 matches
+kept
+WARNING: No model in 11 tile(s) (too few matches or no plausible model):
+         their matches are inactive
+1942 control points after merging 1623 sharing a reference cell
+Shift source -> reference: median east -0.240, north 0.250 map units
+(median absolute deviation 2.160, 2.040)
+Building topology for vector map <gcp@PERMANENT>...
+Registering primitives...
+  99% 100%

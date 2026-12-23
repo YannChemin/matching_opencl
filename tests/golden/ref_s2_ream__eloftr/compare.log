@@ -1,0 +1,9 @@
+backbone_0             max |diff| 1.013e-05  relative 2.018e-06
+backbone_1             max |diff| 1.055e-05  relative 2.029e-06
+coarse_0               max |diff| 6.288e-05  relative 3.046e-06
+coarse_1               max |diff| 7.629e-05  relative 3.732e-06
+coarse matches         module 304, reference 304, common 304
+match confidence       max |diff| 8.792e-06  relative 8.806e-06
+fine_0                 max |diff| 1.373e-04  relative 1.739e-06
+fine_1                 max |diff| 1.221e-04  relative 1.587e-06
+fine matches           304: max |diff| 1.572e-05 px, p99 6.580e-06, > 1e-3: 0

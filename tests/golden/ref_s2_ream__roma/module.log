@@ -1,0 +1,18 @@
+   0%Input bands (R, G, B): <q.1@PERMANENT>, <q.2@PERMANENT>, <q.3@PERMANENT>
+Reading imagery group <img>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+Input bands (R, G, B): <r.1@PERMANENT>, <r.2@PERMANENT>, <r.3@PERMANENT>
+Reading imagery group <r>...
+Bands outside 0..255: stretched between their 2 and 98 percentiles
+OpenCL device: Intel(R) Iris(R) Xe Graphics [Intel(R) OpenCL Graphics],
+14399 MiB, max buffer 4095 MiB
+   2%Matching 1 tile(s) of 1024 x 1024 cells with <roma>...
+  85%725 matches (roma); 0 dropped by max_sd=, 0 by max_cycle=, 0 by max_shift=,
+0 by tolerance=; 0 refined
+Per tile (superansac, affine model, threshold 30): 725 of 725 matches kept
+725 control points after merging 0 sharing a reference cell
+Shift source -> reference: median east -4.252, north 3.796 map units
+(median absolute deviation 0.604, 0.643)
+Building topology for vector map <gcp@PERMANENT>...
+Registering primitives...
+  99% 100%

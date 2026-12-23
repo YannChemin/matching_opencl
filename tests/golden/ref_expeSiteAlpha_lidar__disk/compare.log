@@ -1,0 +1,7 @@
+src: 88 keypoints, kornia 88, common 88 (100.00 %)
+  heatmap at keypoints: max |diff| 1.409e-03 (scores 0.979..131.524)
+  descriptors: max |diff| 8.874e-06, min cosine 1.000000
+ref: 106 keypoints, kornia 106, common 106 (100.00 %)
+  heatmap at keypoints: max |diff| 3.033e-04 (scores 0.793..80.951)
+  descriptors: max |diff| 3.248e-06, min cosine 1.000000
+AdaLAM: module 24 matches, kornia 24, common 24; only module 0, only kornia 0

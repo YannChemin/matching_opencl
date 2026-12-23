@@ -1,0 +1,25 @@
+dino_0           max |diff| 2.489e-04  p99 2.387e-05  median 3.822e-06  relative 7.710e-06
+dino_1           max |diff| 2.419e-03  p99 3.374e-05  median 5.379e-06  relative 7.736e-05
+gp               max |diff| 1.518e-04  p99 2.754e-05  median 3.163e-06  relative 1.150e-04
+cls flow         max 3.934e-05 cells  p99 1.789e-05  median 3.576e-06  > 0.1: 0.000 %
+cls certainty    max |diff| 1.125e-04  p99 3.685e-05  median 7.153e-06  relative 1.222e-05
+p0_s16 flow      max 3.219e-05 cells  p99 2.027e-05  median 2.384e-06  > 0.1: 0.000 %
+p0_s16 cert      max |diff| 1.206e-04  p99 5.582e-05  median 8.583e-06  relative 1.113e-05
+p0_s8 flow       max 1.022e-04 cells  p99 4.798e-05  median 2.086e-06  > 0.1: 0.000 %
+p0_s8 cert       max |diff| 1.059e-04  p99 5.054e-05  median 8.106e-06  relative 7.206e-06
+p0_s4 flow       max 8.053e-04 cells  p99 1.585e-04  median 4.172e-06  > 0.1: 0.000 %
+p0_s4 cert       max |diff| 2.375e-04  p99 6.962e-05  median 9.298e-06  relative 1.337e-05
+p0_s2 flow       max 2.203e-03 cells  p99 3.088e-04  median 8.345e-06  > 0.1: 0.000 %
+p0_s2 cert       max |diff| 1.266e-03  p99 1.774e-04  median 1.067e-05  relative 7.084e-05
+p0_s1 flow       max 3.505e-03 cells  p99 6.008e-04  median 1.669e-05  > 0.1: 0.000 %
+p0_s1 cert       max |diff| 1.085e-03  p99 1.717e-04  median 1.049e-05  relative 6.085e-05
+p1_s8 flow       max 1.127e-05 cells  p99 3.755e-06  median 8.382e-07  > 0.1: 0.000 %
+p1_s8 cert       max |diff| 1.231e-05  p99 8.106e-06  median 1.669e-06  relative 6.716e-07
+p1_s4 flow       max 5.758e-05 cells  p99 1.252e-05  median 1.341e-06  > 0.1: 0.000 %
+p1_s4 cert       max |diff| 4.053e-05  p99 1.431e-05  median 2.861e-06  relative 2.006e-06
+p1_s2 flow       max 2.303e-04 cells  p99 2.503e-05  median 2.682e-06  > 0.1: 0.000 %
+p1_s2 cert       max |diff| 1.221e-04  p99 2.098e-05  median 3.815e-06  relative 6.032e-06
+p1_s1 flow       max 8.612e-04 cells  p99 5.007e-05  median 5.364e-06  > 0.1: 0.000 %
+p1_s1 cert       max |diff| 1.230e-04  p99 2.290e-05  median 3.815e-06  relative 6.069e-06
+final flow       max 8.612e-04 cells  p99 5.007e-05  median 5.364e-06  > 0.1: 0.000 %
+final cert       max |diff| 8.762e-06  p99 3.755e-06  median 1.788e-07  relative 8.956e-06

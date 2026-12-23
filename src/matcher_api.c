@@ -39,6 +39,15 @@ void matchcl_matcher_options_default(struct matchcl_matcher_options *o)
     o->min_cert = 0;  /* the addon's 0.5 */
     o->features = 0;  /* the addon's 2048 */
     o->threshold = 0; /* the addon's 0 */
+    /* The AdaLAM fields: 0 takes each default (kornia's, with the
+     * repository's overrides). */
+    o->area_ratio = 0;
+    o->search_expansion = 0;
+    o->ransac_iters = 0;
+    o->min_inliers = 0;
+    o->min_confidence = 0;
+    o->force_seed_mnn = 0;
+    o->paths = NULL; /* resolve every file as usual */
 }
 
 /* The weight files a matcher opens, in order, out of its full file
@@ -104,6 +113,9 @@ int matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,
      * may live in clobbered storage. */
     float min_cert_opt, threshold_opt;
     int features_opt;
+    double area_ratio_opt, search_expansion_opt, min_confidence_opt;
+    int ransac_iters_opt, min_inliers_opt, force_seed_mnn_opt;
+    const char *path_opt[3]; /* the weights path overrides, NULL: usual */
     const char *name;
 
     if (!ctx || !ctx->have_device) {
@@ -140,12 +152,51 @@ int matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,
             snprintf(err, errlen, "threshold= must not be negative (0)");
         return MATCHCL_EINVAL;
     }
+    if (!(o->area_ratio >= 0) || !(o->search_expansion >= 0)) {
+        if (err && errlen)
+            snprintf(err, errlen,
+                     "area_ratio= and search_expansion= must not be "
+                     "negative (0: their defaults)");
+        return MATCHCL_EINVAL;
+    }
+    if (o->ransac_iters < 0 || o->min_inliers < 0) {
+        if (err && errlen)
+            snprintf(err, errlen,
+                     "ransac_iters= and min_inliers= must not be negative "
+                     "(0: their defaults)");
+        return MATCHCL_EINVAL;
+    }
+    if (!(o->min_confidence >= 0)) {
+        if (err && errlen)
+            snprintf(err, errlen,
+                     "min_confidence= must not be negative (0: its default)");
+        return MATCHCL_EINVAL;
+    }
+    if (o->force_seed_mnn != 0 && o->force_seed_mnn != 1) {
+        if (err && errlen)
+            snprintf(err, errlen, "force_seed_mnn= is 0 or 1");
+        return MATCHCL_EINVAL;
+    }
     min_cert_opt = o->min_cert;
     features_opt = o->features;
     threshold_opt = o->threshold;
+    area_ratio_opt = o->area_ratio;
+    search_expansion_opt = o->search_expansion;
+    ransac_iters_opt = o->ransac_iters;
+    min_inliers_opt = o->min_inliers;
+    min_confidence_opt = o->min_confidence;
+    force_seed_mnn_opt = o->force_seed_mnn;
     name = matchcl_matcher_name(kind);
     files = weights_files((enum weights_matcher)kind, &total);
     nneed = needed_files(kind, files, need);
+    /* The path overrides, copied out with the other option values:
+     * the load below reads them after setjmp(), and the caller's
+     * array may live in clobbered storage. Indexed like the file
+     * table (needed_files() is a prefix of it), so paths[i] names
+     * need[i]. */
+    for (i = 0; i < nneed; i++)
+        path_opt[i] = opts && opts->paths && opts->paths[i] ? opts->paths[i]
+                                                            : NULL;
 
     w = calloc(1, sizeof(*w));
     fs = calloc(1, sizeof(*fs));
@@ -174,13 +225,17 @@ int matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,
         return code;
     }
 
-    /* The weight files: resolved, and present (an opt-in file the
-     * licence withholds is its own answer). */
+    /* The weight files: at the overridden path when one was given,
+     * else resolved; and present (an opt-in file the licence withholds
+     * is its own answer). */
     for (i = 0; i < nneed; i++) {
         enum matchcl_weights_state st;
 
-        weights_path(need[i], paths[i], sizeof(paths[i]));
-        st = weights_state(need[i]);
+        if (path_opt[i])
+            snprintf(paths[i], sizeof(paths[i]), "%s", path_opt[i]);
+        else
+            weights_path(need[i], paths[i], sizeof(paths[i]));
+        st = weights_state_at(need[i], paths[i]);
         if (st == MATCHCL_W_MISSING) {
             code = MATCHCL_ENOENT;
             mc_fatal(_("weights of <%s>: <%s> not found; run `matchcl fetch "
@@ -242,6 +297,18 @@ int matchcl_matcher_load(struct matchcl_ctx *ctx, enum matchcl_matcher kind,
         dcfg.features = features_opt > 0 ? features_opt : DISK_FEATURES;
         dcfg.threshold = threshold_opt;
         adalam_defaults(&dcfg.adalam);
+        /* The addon's AdaLAM options: 0 takes the default above. */
+        if (area_ratio_opt > 0)
+            dcfg.adalam.area_ratio = area_ratio_opt;
+        if (search_expansion_opt > 0)
+            dcfg.adalam.search_expansion = search_expansion_opt;
+        if (ransac_iters_opt > 0)
+            dcfg.adalam.ransac_iters = ransac_iters_opt;
+        if (min_inliers_opt > 0)
+            dcfg.adalam.min_inliers = min_inliers_opt;
+        if (min_confidence_opt > 0)
+            dcfg.adalam.min_confidence = min_confidence_opt;
+        dcfg.adalam.force_seed_mnn = force_seed_mnn_opt;
         matcher_disk_create(&w->m, &ctx->ops, &fs->pf, &dcfg);
         break;
     }
