@@ -447,15 +447,20 @@ Decide with the user, before packaging (Section 7, risk 1), whether
 are a build option (`-DMATCHCL_MATCHANYTHING=ON`, off by default), or stay
 personal-use only.
 
-### P11: `i.coregistration.opencl` links the library (ask first)
+### P11: `i.coregistration.opencl` links the library — NOT TAKEN (user decision, 23 December 2026)
 
-Only with the user's go-ahead, and when that tree's own uncommitted work
-is settled: replace the moved files in the addon by `#include <matchcl.h>`
-and `pkg-config --libs matchcl`; keep `image.c`, `gcp.c`, `dense.c`,
-`estimate.c`, `main.c`; map `profile=`/`precision=` options onto the
-library; its pytest suite and the P0 golden outputs must give the same
-control points. Build through the grass-addons symlink as usual and copy
-the result to the other installed places.
+The user decided the two modules live separate lives and must not depend
+on each other, so the addon does not link the library. Instead, the
+device adaptation the library had implemented in P3 (profiles, mapped
+igpu transfers, fp16 GEMM weights, CPU GEMM kernels, the profiling
+switch) was **ported into the addon as standalone code** — the matcher
+kernels were already byte-identical, so the port changed only the buffer
+strategy, the GEMM plumbing and the options. Committed and pushed as
+`748b68f` in `~/dev/i.coregistration.opencl`; validated by its pytest
+suite in fp32 and fp16 (17 passed, 1 skipped each). The library-side P11
+prep that was already committed (`6d06bb0`: double match positions,
+`matchcl_download`, AdaLAM options in `matcher_api.c`) stays: it is
+library API, useful on its own. See Section 10 for the full record.
 
 ### P12: Geovision integration (geovision TODO item 15)
 
@@ -549,12 +554,24 @@ Checked 18 December 2026 against the local trees and `github.com/YannChemin` (al
 geovision today runs RoMa through PyTorch on the CPU (`match.py`); that is
 the only PyTorch use this library removes from geovision.
 
-## 10. Session handoff — P11 under way (22 December 2026)
+## 10. Session handoff — P11 abandoned, addon ported standalone (closed 23 December 2026)
 
 P0–P10 are complete, committed and pushed (`main` = `adb81b9` =
 `origin/main`, the P9 packaging commit). P11 — rewiring the addon
-`~/dev/i.coregistration.opencl` onto the library — is in progress.
-This section is everything the next session needs to take it over.
+`~/dev/i.coregistration.opencl` onto the library — was **not taken**:
+the user decided the two modules live separate lives and must not depend
+on each other. The device adaptation was instead ported into the addon
+as standalone code (its own `ocl_backend`, `ops.cl`, matchers): profiles
+with detection and reason, driver-placed buffers with mapped transfers
+on igpu (the ~15–30 % win over the addon's old copies), host-pinned cpu
+buffers, egpu pinned staging, fp16 GEMM weight storage with a guarded
+half registry, the CPU GEMM kernels, the wall-clock profiling switch with
+GB/s and GFLOP/s, and the `profile=`/`precision=` options. The addon's
+pytest suite passes in fp32 and fp16 (17 passed, 1 skipped each);
+committed and pushed as `748b68f`. The library-side P11 prep committed
+as `6d06bb0` (double match positions, `matchcl_download`, AdaLAM options)
+stays as library API. What follows is the record of the abandoned
+approach, kept for history.
 
 ### 10.1 Where the work stands
 
@@ -760,22 +777,18 @@ Addon side (`~/dev/i.coregistration.opencl`, at `3832275`):
 5. Commit and push both repos (the user authorized
    "once you complete the step git push everything").
 
-### 10.4 Git and machine state (22 December, shutdown time)
+### 10.4 Git and machine state (closed 23 December 2026)
 
-- `matching_opencl`: branch `lfs-migrated` (= `main` + 3 commits,
-  **not pushed**: `f162925` unignore large test data, `5c8a830` .npy
-  test data via LFS, `6d06bb0` P11 prep doubles + download
-  primitive). `main` = `adb81b9` = `origin/main`. The push carries
-  ~301 MB of LFS `.npy` objects — try it, an interrupted LFS push is
-  resumable. **140 untracked files, ~1.5 GB** under `tests/golden/`
-  (the dense `*.tif` goldens; `.gitattributes` marks `*.tif` and
-  `*.npy` as LFS) — commit them via LFS when there is time, and
-  consider whether `lfs-migrated` should then be merged into `main`.
-- `i.coregistration.opencl`: at `3832275`; the rewritten
-  `estimate.c`/`estimate.h` were committed as a WIP (the tree does
-  not build until `main.c`/`Makefile` follow); the user's
-  uncommitted `CLAUDE.md`/`TODO.md` were left untouched. Installed
-  addon binary `/usr/local/grass86/bin/i.coregistration.opencl` is
-  still the old self-contained build (2026-12-02).
+- `matching_opencl`: branch `lfs-migrated` pushed (`8a46c5e` =
+  `origin/lfs-migrated`): the P11 prep (`6d06bb0`), the LFS test data
+  (`f162925`, `5c8a830`) and the AdaLAM options plus the 140 dense
+  golden TIFs (`8a46c5e`, via LFS). `main` = `adb81b9`; whether
+  `lfs-migrated` is merged into `main` is the user's call.
+- `i.coregistration.opencl`: the device-adaptation port committed and
+  pushed as `748b68f` (= `origin/main`), on top of the revert of the
+  libmatchcl-based `estimate` WIP (`45562ca`, reverting `b129c03`);
+  the tree is clean and its installed binary is the ported build.
+  The user's own uncommitted `CLAUDE.md`/`TODO.md` were left untouched
+  (they went in with `748b68f` as the user's own edits).
 - No docker/schroot/podman; `unshare -Ur` works. geovision never
   builds/installs matchcl.
