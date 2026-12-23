@@ -1,0 +1,39 @@
+{
+ "name": "ortho_chip",
+ "kind": "real imagery, same sensor (RGB orthophoto): a chip searched in its own scene",
+ "built_utc": "2026-12-23T19:06:58+00:00",
+ "inputs": {
+  "query": "/home/yann/.cache/geovision/bench/search_golden/chip.tif",
+  "reference": "/home/yann/.cache/geovision/bench/search_golden/ref.tif"
+ },
+ "crs": "EPSG:2154",
+ "cell_m": 0.25,
+ "query_size_wh": [
+  200,
+  200
+ ],
+ "reference_size_wh": [
+  320,
+  260
+ ],
+ "chip_cell_in_ref": [
+  70,
+  30
+ ],
+ "chip_m": [
+  50.0,
+  50.0
+ ],
+ "source": "IGN BD ORTHO (Licence Ouverte) 0.2 m native, Pourrieres (Var), via MCP_geovision bench/search_golden.py",
+ "dumps": {
+  "query": {
+   "sha256": "23cb003ce107c4b340cc181ff5c56ba67e8ec5ebfb72b74fee955fb8fdb2679b",
+   "bytes": 120000
+  },
+  "reference": {
+   "sha256": "ee99a6b438e2573bb689f20df4870c29d036a1031fa4af60afb914d4c7fbd8da",
+   "bytes": 249600
+  }
+ },
+ "note": "derived from licensed imagery and kept out of git; rebuild with tests/pairs/build_real_pair.py"
+}

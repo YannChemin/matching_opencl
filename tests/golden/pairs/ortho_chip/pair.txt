@@ -1,0 +1,11 @@
+name ortho_chip
+cols_a 200
+rows_a 200
+cols_b 320
+rows_b 260
+res_m 0.25
+truth_dx 70
+truth_dy 30
+query_sha256 23cb003ce107c4b340cc181ff5c56ba67e8ec5ebfb72b74fee955fb8fdb2679b
+reference_sha256 ee99a6b438e2573bb689f20df4870c29d036a1031fa4af60afb914d4c7fbd8da
+source IGN BD ORTHO (Licence Ouverte) 0.2 m native, Pourrieres (Var), via MCP_geovision bench/search_golden.py

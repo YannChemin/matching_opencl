@@ -26,6 +26,13 @@ debian/*-dbgsym/
 *.buildinfo
 *.changes
 tests/golden/scratch/
+# The real-imagery search golden (tests/golden_check.c): the raw RGB dumps,
+# derived from IGN BD ORTHO imagery (Licence Ouverte) and kept local, like the
+# orthophoto they were cut from. pair.txt and pair.json stay tracked: they hold
+# the geometry, the truth and the sha256 of both dumps, so a machine without the
+# imagery reads NOT RUN against the recorded hashes instead of inventing a
+# result. Rebuild the dumps with tests/pairs/build_real_pair.py.
+tests/golden/pairs/*/*.rgb
 # The big test data, kept on disk and out of git: the reference .npy
 # goldens (tests/ref/reference_compare*.py regenerate them), the
 # addon's dense reference rasters, and the big pair rasters (the

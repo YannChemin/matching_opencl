@@ -150,10 +150,15 @@ needed at run time:
     ./build/ops_check <dir> && python3 tests/ops_compare.py <dir>
     ./build/robust_check && python3 tests/robust_compare.py
     ./build/weights_check
-    venv_ref/bin/python tests/pth_make.py <dir> && ./build/pth_check <dir>
+    ./build/pth_check tests/golden/pth   # fixtures checked in; tests/pth_make.py
+                                         # writes them again where torch exists
     ./build/tiles_check && ./build/sample_check
     ./build/sample_check --dump-kde <in> <out> &&
         python3 tests/sample_compare.py <in> <out>
+    ./build/golden_check                 # the real-imagery search golden: NOT RUN
+                                         # (exit 2) without its pair, which stays
+                                         # out of git; see tests/pairs/build_real_pair.py
+                                         # and doc/pairs.md
 
 `ops_check` takes `[device [platform [profile [precision]]]]` (P3);
 `MATCHCL_PROFILE_KERNELS=1 ./build/ops_bench` benchmarks the kernel

@@ -1,4 +1,4 @@
-# The three P0.1 pairs
+# The pairs
 
 P0.1 of TODO.md runs the addon on three pairs, for each of the five
 default-licence matchers (`disk`, `eloftr`, `matchanything`, `roma`,
@@ -7,6 +7,9 @@ default-licence matchers (`disk`, `eloftr`, `matchanything`, `roma`,
 goldens are reproducible. `tests/pairs/build_pairs.py` builds them
 deterministically from the sources below into `tests/golden/pairs/`;
 nothing is downloaded.
+
+Section 4 is a fourth pair, not part of P0.1: the real-imagery search golden,
+which the addon never ran and `tests/golden_check.c` runs on the library.
 
 The addon reads both images of a pair on the **current region grid**
 (`image.c`, `Rast_get_d_row`); a map smaller than the region yields
@@ -80,6 +83,32 @@ cells of a 2048 x 2048 window, seed 20261014.
 - Query: none built — `eval_synthetic.py` generates each scenario
   image from the reference with the known field.
 
+## 4. `ortho_chip` — a chip searched in its own scene
+
+The search golden (TODO.md §11 row 5), and the only pair here that is a
+photograph the library reads itself: `tests/search_check.c` is the window plan
+and the merges on synthetic images, and `tests/api_check.c`'s end-to-end runs
+are synthetic pairs, so before this nothing here had searched a chip in an
+image of the world. Pair 2 cannot do it either — its drone-to-LiDAR window has
+no mode (the numbers below), so a model fitted to it pins nothing.
+
+- Source: IGN BD ORTHO (Licence Ouverte), 0.2 m native, Pourrières (Var),
+  fetched keyless from the Géoplateforme WMTS by `bench/fetch_geopf_ortho.py`
+  of `MCP_geovision`, resampled to **0.25 m** cells in EPSG:2154.
+- Reference: 320 x 260 cells (80 x 65 m), its origin picked by texture on a
+  40 m lattice.
+- Query: 200 x 200 cells (50 m), cut from inside it at cell **(70, 30)** —
+  the truth, read back from the two files' own geotransforms and never
+  assumed, which is the only reason this pair can be a golden: a search that
+  returns a position has something to be wrong against.
+- The same pair geovision's `bench/search_golden.py` times from the other
+  side, so the client's golden and the library's are one run described twice
+  and not two similar ones.
+- The raw dumps stay out of git, with the licence note in `.gitignore`;
+  `pair.txt` (what the check reads) and `pair.json` (provenance, the sha256 of
+  both dumps) are tracked. `tests/pairs/build_real_pair.py` rebuilds them, and
+  refuses a chip that does not lie inside its own reference.
+
 ## Goldens
 
 ### Observed results (P0.1, 2026-12-20)
@@ -95,6 +124,18 @@ for; the goldens record the addon's full-window behaviour as it is.
 P12 must beat these numbers, and the 5.7 m of the report, with a
 narrowed search window (the library's `search window in B` option,
 TODO P6).
+
+`ortho_chip`, the search golden: `./build/golden_check` on 23 December 2026
+(Iris Xe, libmatchcl0 0.1.2, defaults plus `num=5000`, affine/superansac at a
+12-cell threshold): **800 matches, 800 inliers**, worst corner error **0.03
+cells = 0.8 cm** (median 0.02), fitted scale **1.0002 x 1.0000** — the chip's
+four corners land within a centimetre of where its own georeferencing puts
+them, at 17.5 m east and 7.5 m north inside the reference. 39-45 s, which here
+is a ±35 % number (TODO.md §5); the positions were identical in every run, so
+the spread is the clock and not the answer. The check exits **2** with NOT RUN
+when the pair or the weights are absent, and fails with exit **1** against a
+`pair.txt` whose truth was deliberately shifted 3 cells (it reported 0.75 m),
+so the assertion is known to bite rather than to pass on an empty room.
 
 ### Layout
 

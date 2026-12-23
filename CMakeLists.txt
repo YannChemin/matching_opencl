@@ -149,7 +149,8 @@ if(MATCHCL_BUILD_TESTS)
   target_compile_definitions(estimate_check PRIVATE _GNU_SOURCE)
 
   # The weight layer (sha256, lookup, offline fetch) and the
-  # checkpoint readers (tests/pth_make.py makes the fixtures).
+  # checkpoint readers. pth_check's four fixtures are checked in under
+  # tests/golden/pth; tests/pth_make.py writes them again with torch.
   add_executable(weights_check tests/weights_check.c)
   target_include_directories(weights_check PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -175,6 +176,17 @@ if(MATCHCL_BUILD_TESTS)
   # estimate over the matches. Public symbols only, like test_api.
   add_executable(api_check tests/api_check.c)
   target_link_libraries(api_check PRIVATE matchcl m)
+
+  # The real-imagery search golden (tests/golden_check.c): a chip of a real
+  # orthophoto searched inside the scene around it, checked against ground
+  # truth from the two files' own geotransforms. Public symbols only, like
+  # api_check. The pair is derived from licensed imagery and stays out of
+  # git, so without it the check says NOT RUN and exits 2; it is rebuilt
+  # with tests/pairs/build_real_pair.py.
+  add_executable(golden_check tests/golden_check.c)
+  target_link_libraries(golden_check PRIVATE matchcl m)
+  target_compile_definitions(golden_check PRIVATE _GNU_SOURCE
+    MATCHCL_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/pairs/ortho_chip")
 endif()
 
 configure_file(matchcl.pc.in matchcl.pc @ONLY)

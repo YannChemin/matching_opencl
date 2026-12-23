@@ -8,6 +8,11 @@
  *               CMake, not installed; exits 1 on any failure. A
  *               malformed file aborts through the library's fatal
  *               error, which is a failure too.
+ *               The fixtures are checked in under tests/golden/pth, so
+ *               the check runs anywhere; python3 tests/pth_make.py <dir>
+ *               writes them again from PyTorch when they need changing.
+ *               A folder without them exits 2 and says NOT RUN, which is
+ *               not the reader failing.
  *
  * SPDX-License-Identifier: Unlicense
  *
@@ -17,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "log.h"
 #include "pth.h"
@@ -59,16 +65,37 @@ static void check_values(const struct pth_file *pf, const struct pth_tensor *t,
 
 int main(int argc, char *argv[])
 {
+    static const char *names[4] = {"zipfile.pth", "legacy.pth", "ckpt.ckpt",
+                                   "model.safetensors"};
     struct pth_file pf;
     const struct pth_tensor *t;
     char path[PATH_MAX];
     float w[24], view[6], b[5];
     const long sh246[2] = {4, 6}, sh23[2] = {2, 3}, sh5[1] = {5};
-    int r, c, i;
+    int r, c, i, missing = 0;
 
     if (argc != 2) {
-        fprintf(stderr, "usage: %s <fixture dir>\n", argv[0]);
+        fprintf(stderr, "usage: %s <fixture dir>, e.g. tests/golden/pth\n",
+                argv[0]);
         return 1;
+    }
+    /* Without the fixtures there is nothing to read, and the library's
+     * fatal error on an unopenable file aborts (exit 134) exactly like a
+     * library bug would. So ask first, and leave a different exit code and
+     * the way to get there. */
+    for (i = 0; i < 4; i++) {
+        snprintf(path, sizeof(path), "%s/%s", argv[1], names[i]);
+        if (access(path, R_OK) != 0)
+            missing++;
+    }
+    if (missing) {
+        fprintf(stderr,
+                "pth_check: NOT RUN, %d of the 4 fixtures are missing in %s\n"
+                "  they are checked in under tests/golden/pth; to write them\n"
+                "  again:  python3 tests/pth_make.py tests/golden/pth\n"
+                "  exit 2 means the fixtures are absent, not the reader\n",
+                missing, argv[1]);
+        return 2;
     }
     for (i = 0; i < 24; i++)
         w[i] = (float)i;
