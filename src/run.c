@@ -62,6 +62,34 @@ struct run_state {
     float *sw, *swc, *sx, *sy, *ss;
 };
 
+/* Everything one run borrowed and nothing it handed on: the matcher's own
+ * buffers (m->alloc, kept for its life) and the matches or field copied out
+ * into the caller's struct are not in here. Both paths take this: a run is a
+ * few MB of images and accumulators, and a caller that keeps a matcher open -
+ * the geovision server keeps one for the life of its process - pays that on
+ * every call otherwise. The state is calloc'd, so members the run never
+ * reached are NULL, and mc_free() takes NULL. */
+static void run_state_free(struct run_state *rs)
+{
+    if (!rs)
+        return;
+    mc_free(rs->img1);
+    mc_free(rs->img2);
+    mc_free(rs->v1);
+    mc_free(rs->v2);
+    mc_free(rs->ml.v);
+    mc_free(rs->fdx);
+    mc_free(rs->fdy);
+    mc_free(rs->fce);
+    mc_free(rs->fsd);
+    mc_free(rs->sw);
+    mc_free(rs->swc);
+    mc_free(rs->sx);
+    mc_free(rs->sy);
+    mc_free(rs->ss);
+    free(rs);
+}
+
 static void set_err(char *err, size_t errlen, const char *fmt, ...)
 {
     va_list ap;
@@ -475,14 +503,7 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
     mc_enter(&fr, w->ctx, err, errlen);
     if (setjmp(fr.jb)) {
         matchcl_matches_free(ms);
-        if (rs) {
-            mc_free(rs->img1);
-            mc_free(rs->img2);
-            mc_free(rs->v1);
-            mc_free(rs->v2);
-            mc_free(rs->ml.v);
-            free(rs);
-        }
+        run_state_free(rs);
         mm_fail(w->ctx, "match");
         progress_reset();
         mc_leave(&fr);
@@ -514,6 +535,8 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
     rs->ml.v = NULL;
 
     progress_finish();
+    run_state_free(rs);
+    rs = NULL;
     mc_leave(&fr);
     *out = ms;
     return MATCHCL_OK;
@@ -654,23 +677,7 @@ int matchcl_dense(matchcl_matcher *matcher, const struct matchcl_image *A,
     mc_enter(&fr, w->ctx, err, errlen);
     if (setjmp(fr.jb)) {
         matchcl_field_free(f);
-        if (rs) {
-            mc_free(rs->img1);
-            mc_free(rs->img2);
-            mc_free(rs->v1);
-            mc_free(rs->v2);
-            mc_free(rs->ml.v);
-            mc_free(rs->fdx);
-            mc_free(rs->fdy);
-            mc_free(rs->fce);
-            mc_free(rs->fsd);
-            mc_free(rs->sw);
-            mc_free(rs->swc);
-            mc_free(rs->sx);
-            mc_free(rs->sy);
-            mc_free(rs->ss);
-            free(rs);
-        }
+        run_state_free(rs);
         mm_fail(w->ctx, "dense");
         progress_reset();
         mc_leave(&fr);
@@ -744,6 +751,8 @@ int matchcl_dense(matchcl_matcher *matcher, const struct matchcl_image *A,
     }
 
     progress_finish();
+    run_state_free(rs);
+    rs = NULL;
     mc_leave(&fr);
     *out = f;
     return MATCHCL_OK;
@@ -842,18 +851,7 @@ MATCHCL_EXPORT int matchcl_match_dense(matchcl_matcher *matcher,
     if (setjmp(fr.jb)) {
         matchcl_matches_free(ms);
         matchcl_field_free(f);
-        if (rs) {
-            mc_free(rs->img1);
-            mc_free(rs->img2);
-            mc_free(rs->v1);
-            mc_free(rs->v2);
-            mc_free(rs->ml.v);
-            mc_free(rs->fdx);
-            mc_free(rs->fdy);
-            mc_free(rs->fce);
-            mc_free(rs->fsd);
-            free(rs);
-        }
+        run_state_free(rs);
         mm_fail(w->ctx, "match_dense");
         progress_reset();
         mc_leave(&fr);
@@ -926,6 +924,8 @@ MATCHCL_EXPORT int matchcl_match_dense(matchcl_matcher *matcher,
     }
 
     progress_finish();
+    run_state_free(rs);
+    rs = NULL;
     mc_leave(&fr);
     *out = ms;
     *field = f;

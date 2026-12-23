@@ -1,3 +1,23 @@
+matchcl (0.1.2) unstable; urgency=medium
+
+  * Fix the leak every run left behind: matchcl_match(), matchcl_dense()
+    and matchcl_match_dense() freed their run state on the error path
+    only, so the two padded RGB tiles, the validity masks and (dense) the
+    whole-image accumulators stayed allocated until the process exited -
+    about 6.8 MB a run at 512 x 512, 28 MB for a dense run. Nothing in
+    the library noticed, because the command and the checks exit; a
+    caller that keeps a matcher open, which is what a server does, pays
+    it on every call. search.c freed both paths already.
+  * api_check now measures that instead of assuming it: one warm-up run
+    then repeated runs of each entry point, with VmRSS read before and
+    after and 1 MiB allowed for the allocator. Measured on the same
+    fixture, the same day: 40 MB over 6 match runs, 87 MB over 3 dense
+    runs and 29 MB over 3 match_dense runs before, 0 kB over each after.
+    A run that is refused is reported as skipped, not as flat memory.
+  * No symbol changes; the ABI stays 1.
+
+ -- Yann Chemin <dr.yann.chemin@gmail.com>  Wed, 23 Dec 2026 19:20:17 +0100
+
 matchcl (0.1.1) unstable; urgency=medium
 
   * The global search: matchcl_search(), the "search" command and

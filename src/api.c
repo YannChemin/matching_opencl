@@ -17,7 +17,7 @@
 #include "log.h"
 #include "weights.h"
 
-MATCHCL_EXPORT const char *matchcl_version(void) { return "0.1.1"; }
+MATCHCL_EXPORT const char *matchcl_version(void) { return "0.1.2"; }
 
 MATCHCL_EXPORT int matchcl_abi_version(void) { return MATCHCL_ABI_VERSION; }
 

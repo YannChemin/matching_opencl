@@ -616,12 +616,20 @@ back. Both fail against the old code (verified by reverting the two
 lines). **Rebuild the packages, and rerun any comparison of this library
 against the addon on a reference wider than the tile.**
 
-**Known, not fixed (pre-existing, `6d06bb0`):** the success paths of
+**Fixed in 0.1.2 (the leak, known since `6d06bb0`):** the success paths of
 `matchcl_match()`, `matchcl_dense()` and `matchcl_match_dense()` never
-free the run state (`rs`, `img1`, `img2`, `v1`, `v2`) — a few hundred
-KB to a few MB per call, leaking until the process exits. The command
-and the checks exit, so nothing noticed it; a long-lived process (the
-geovision server) would. `search.c` frees everything on both paths.
+freed the run state (`rs`, `img1`, `img2`, `v1`, `v2`, and for dense the
+whole-image accumulators) — 6.8 MB a run at 512 x 512, 28 MB for a dense
+run, kept until the process exited. The command and the checks exit, so
+nothing noticed it; a long-lived process (the geovision server, which
+caches one matcher) pays it per call. `search.c` freed both paths already
+and `run.c` now has the same helper, `run_state_free()`, on both. The
+numbers are pinned by `api_check`, which reads `VmRSS` around repeated runs
+of each of the three entry points: 40 MB over 6 `match` runs, 87 MB over 3
+`dense` runs and 29 MB over 3 `match_dense` runs before, 0 kB over each
+after. The matcher's own buffers are not in this: `run_alloc()` gives them
+to the matcher once, for its whole life, and the three `destroy` functions
+free them.
 
 ## 6. Validation tolerances
 
@@ -939,11 +947,14 @@ Addon side (`~/dev/i.coregistration.opencl`, at `3832275`):
 ## 11. Fixable actions (23 December 2026, from the session that landed P13 and the geovision wiring)
 
 Smallest first. All five are ours: none waits on another project, though two
-are cheap only once something else happens.
+are cheap only once something else happens. Status after this session: **1 is
+done** (the leak, in 0.1.2); 2 is the user's git step, and its warning about
+deleted LFS objects stands; 3 and 4 remain; 5 has its pair now that geovision's
+row 25 landed, so it is a matter of copying that pair into `tests/pairs/`.
 
 | # | Action | Where | Estimate | How to tell it is done |
 |---|---|---|---|---|
-| 1 | Free the run state on the success paths: §5's known leak, now with a live long-lived caller (geovision keeps one matcher for the life of its MCP server process, and every `locate()` that reaches RoMa pays a few MB) | `src/run.c` — the `return MATCHCL_OK` of `matchcl_match` (at 519), `matchcl_dense` (at 749) and `matchcl_match_dense` (at 932): free what the error paths free (`rs`, `img1`, `img2`, `v1`, `v2`, the mapped buffers), the way `search.c` does on both paths | 30 min + rebuild | a `tests/leak_check.c` (no valgrind on this machine): one context and matcher, 40 `matchcl_match` calls on a 512x512 pair, reading `VmRSS` from `/proc/self/status` before and after, failing above ~1 MB of growth; add it to the run list beside `api_check`. `search_check`, `tiles_check`, `api_check` green, then rebuild the four packages |
+| 1 | Free the run state on the success paths: §5's known leak, now with a live long-lived caller (geovision keeps one matcher for the life of its MCP server process, and every `locate()` that reaches RoMa pays a few MB) | `src/run.c` — the `return MATCHCL_OK` of `matchcl_match` (at 519), `matchcl_dense` (at 749) and `matchcl_match_dense` (at 932): free what the error paths free (`rs`, `img1`, `img2`, `v1`, `v2`, the mapped buffers), the way `search.c` does on both paths | 30 min + rebuild | a `tests/leak_check.c` (no valgrind on this machine): one context and matcher, 40 `matchcl_match` calls on a 512x512 pair, reading `VmRSS` from `/proc/self/status` before and after, failing above ~1 MB of growth; add it to the run list beside `api_check`. `search_check`, `tiles_check`, `api_check` green, then rebuild the four packages | **done** 23 Dec 2026, in 0.1.2. `run_state_free()` in `src/run.c`, the shape `search.c` already had, called on both paths of all three entry points; the three repeated error-path free lists are gone. The check went into `tests/api_check.c` rather than its own binary: a run needs a device and weights, and `api_check` already holds a loaded matcher and a 512x512 three-band pair, so a separate check would rebuild all of that to read one number. It repeats each entry point the matcher serves — 6 runs of `match` on the first loadable matcher, and 3 each of `dense` and `match_dense` on `<roma>` when that one is sparse (`match` is covered; a RoMa run costs seconds, and a 13 MB leak shows in one run). Measured **0 kB** on all three; with the success frees patched out again, **+39 988 kB** over 6 `match` runs, **+87 264 kB** over 3 `dense` runs, **+29 184 kB** over 3 `match_dense` runs — 40x to 85x the 1 MiB limit, so the pass does not rest on the margin. It caught two flaws in itself first: the live matcher is fixed at 384 cells by the search section that follows, so the check had to move before it; and a refused run measures nothing, so a refused warm-up now says SKIP instead of counting flat memory as a pass. `api_check` costs 3 min on this machine (iGPU, on battery) where it cost 28 s: fifteen extra runs. `search_check`, `tiles_check`, `estimate_check`, `sample_check`, `robust_check` green. The four packages are rebuilt for the install step, not by `make`.
 | 2 | Put 0.1.1 on the branch GitHub publishes | `origin/main` = `adb81b9` (P9), 7 commits behind `lfs-migrated` HEAD `c9d6601`; the repo's default branch is `main`, so the public tree today has no `matchcl_search`, none of §5's three fixes and no 0.1.1 changelog. §10.4 left the merge to the user: `git merge --ff-only lfs-migrated` and push, or a PR, or make `lfs-migrated` the default and say so in the README's build section | 5 min | `gh api repos/YannChemin/matching_opencl/commits/main` reports `c9d6601`, or the README names the branch a build must check out |
 | 3 | Write the clocks next to the timings, and retire one wrong note | every timing here and in `doc/pairs.md` was taken at whatever clocks the igpu had: the same 200x200 RoMa pair measured 8 s in the morning and 84 s later with `/sys/class/drm/card0/gt_act_freq_mhz` stuck at 100 MHz (ceiling 1300). That flapping also faked a finding of this session — "a non-contiguous numpy array costs 2.7x": interleaved contiguous / strided / contiguous runs gave 18.5 / 12.2 / 20.5 s and 11.4 / 17.9 / 17.7 s, no direction, and there is no such cost to find (`matchcl_image_from_array` takes a stride, `run.c:202` advances rows by it, and `python/matchcl.py:534` packs non-contiguous input anyway). Action: note the observed `gt_act_freq_mhz` beside the timings that carry weight, and retake the per-window RoMa number geovision quotes to its caller ("about 10 s a window", on which its 24-window ceiling rests) | 30-45 min | §5's P13 block and `doc/pairs.md` say what clocks they were taken at; geovision's `match.py` comment and README carry the retaken number |
 | 4 | Make `pth_check` runnable, or say what it needs | `tests/pth_check.c` is built by CMake but its four checkpoint fixtures come from `python3 tests/pth_make.py <dir>`, which needs the PyTorch reference venv (`venv_ref`) that no longer exists here. Action: rebuild that venv, or state in §10.1 and `pth_check.c`'s header that the check runs only with it, so a later session does not read "not run" as a failure | 45 min with the venv, 10 min for the note | `./pth_check <dir>` green, or the note says how to get there |

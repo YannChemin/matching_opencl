@@ -1,0 +1,12 @@
+{
+ "matcher": "eloftr",
+ "pair": "s2_ream",
+ "match_options": {
+  "window": 32,
+  "rest": "defaults"
+ },
+ "dense_options": "defaults",
+ "library": "0.1.0 (ABI 1)",
+ "generated_by": "tests/make_selftest.py",
+ "generated": "2026-12-21T17:01:02+00:00"
+}

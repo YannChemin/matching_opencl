@@ -2,7 +2,7 @@
 # LoFTR, MatchAnything, DISK + AdaLAM) and robust estimation with OpenCL.
 # SPDX-License-Identifier: Unlicense
 cmake_minimum_required(VERSION 3.16)
-project(matchcl VERSION 0.1.1 LANGUAGES C)
+project(matchcl VERSION 0.1.2 LANGUAGES C)
 
 include(GNUInstallDirs)
 set(SOVERSION 0)

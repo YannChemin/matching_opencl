@@ -443,6 +443,109 @@ static float median(float *v, int n)
     return v[n / 2];
 }
 
+/* ---- the run's own memory --------------------------------------------- */
+
+/* VmRSS in kB, or -1 where /proc has no status (not Linux: the caller
+ * skips). No valgrind on this machine, and the leak this looks for is far
+ * too big to need one. */
+static long vm_rss_kib(void)
+{
+    FILE *f = fopen("/proc/self/status", "r");
+    char line[256];
+    long kib = -1;
+
+    if (!f)
+        return -1;
+    while (fgets(line, sizeof(line), f))
+        if (sscanf(line, "VmRSS: %ld kB", &kib) == 1)
+            break;
+    fclose(f);
+    return kib;
+}
+
+#define LEAK_MAX_KIB 1024 /* 1 MiB over the runs: see the note below */
+
+/* The three entry points that build a run_state, and no others. */
+#define LEAK_MATCH 0
+#define LEAK_DENSE 1
+#define LEAK_MATCH_DENSE 2
+
+/* One run of one entry point, with whatever the run handed out freed
+ * again: only the run's own state is left behind. */
+static int leak_one(matchcl_matcher *matcher, const struct matchcl_image *A,
+                    const struct matchcl_image *B, int entry, char *err,
+                    size_t errlen)
+{
+    struct matchcl_match_options mo;
+    struct matchcl_matches *ms = NULL;
+    struct matchcl_field *fd = NULL;
+    int rc;
+
+    matchcl_match_options_default(&mo);
+    mo.num = 0; /* keep every match: the run allocates the most it can */
+    if (entry == LEAK_DENSE)
+        rc = matchcl_dense(matcher, A, B, &mo, &fd, err, errlen);
+    else if (entry == LEAK_MATCH_DENSE)
+        rc = matchcl_match_dense(matcher, A, B, &mo, &ms, &fd, err, errlen);
+    else
+        rc = matchcl_match(matcher, A, B, &mo, &ms, err, errlen);
+    matchcl_matches_free(ms);
+    matchcl_field_free(fd);
+    return rc;
+}
+
+/* Repeated runs of one entry point must not grow the process. At this
+ * fixture's 512 x 512 the state a run borrows is some 6.8 MB for match()
+ * (the two padded RGB tiles and the two validity masks) and about 13 MB for
+ * dense(), which adds the whole-image accumulators: until 0.1.2 none of it
+ * came back on the success path, so six runs of match() grew the process by
+ * some 40 MB. One warm-up run comes first: the matcher's own buffers are
+ * allocated by its first run, and neither that nor the allocator's arenas
+ * is a leak. Nothing measures fewer than three runs, and a refused run is
+ * said out loud - flat memory from runs that never ran is not a pass. */
+static void check_run_frees_its_state(matchcl_matcher *matcher,
+                                      const struct matchcl_image *A,
+                                      const struct matchcl_image *B, int entry,
+                                      int runs)
+{
+    const char *what = entry == LEAK_DENSE          ? "dense"
+                       : entry == LEAK_MATCH_DENSE ? "match_dense"
+                                                   : "match";
+    char err[256] = "";
+    long before, after;
+    int i, ran = 0;
+
+    if (vm_rss_kib() < 0) {
+        SKIP("no /proc/self/status: the run-memory check needs Linux");
+        return;
+    }
+    if (leak_one(matcher, A, B, entry, err, sizeof(err)) != MATCHCL_OK) {
+        SKIP("%s: the warm-up run was refused (%s)", what, err);
+        return;
+    }
+    before = vm_rss_kib();
+    for (i = 0; i < runs; i++) {
+        char one[256];
+
+        if (leak_one(matcher, A, B, entry, one, sizeof(one)) != MATCHCL_OK) {
+            snprintf(err, sizeof(err), "run %d: %s", i + 1, one);
+            break;
+        }
+        ran++;
+    }
+    after = vm_rss_kib();
+    if (ran < runs) {
+        SKIP("%s: only %d of %d runs measured (%s)", what, ran, runs, err);
+        return;
+    }
+    CHECK(after - before <= LEAK_MAX_KIB,
+          "%s: the process grew %ld kB over %d runs (limit %d): a run state "
+          "is not being freed",
+          what, after - before, runs, LEAK_MAX_KIB);
+    printf("api_check: %s grew the process by %ld kB over %d runs\n", what,
+           after - before, runs);
+}
+
 static void test_matcher_and_run(const char *json_dir)
 {
     char err[256];
@@ -796,6 +899,42 @@ static void test_matcher_and_run(const char *json_dir)
         matchcl_image_free(&small);
     }
     matchcl_matches_free(matches);
+
+    /* Whether a run gives its own state back. Here, before the search
+     * below: that runs a 384 x 384 chip, and a matcher keeps the geometry
+     * its first run fixed, so these 512 x 512 runs would be refused after
+     * it. */
+    if (n_ok) {
+        check_run_frees_its_state(matcher, &A, &B, LEAK_MATCH, 6);
+        if (info.dense) {
+            check_run_frees_its_state(matcher, &A, &B, LEAK_DENSE, 3);
+            check_run_frees_its_state(matcher, &A, &B, LEAK_MATCH_DENSE, 3);
+        }
+        else {
+            /* The two dense entry points too, on a matcher that has them:
+             * the first loadable matcher is usually the sparse one, and
+             * dense()'s state - the images plus the whole-image
+             * accumulators - is the largest of the three. A success path
+             * nobody runs is how this leak survived in the first place.
+             * Three runs, not six: RoMa takes seconds per run, and a leak
+             * of 13 MB a run shows in one. */
+            matchcl_matcher *roma = NULL;
+            int rc = matchcl_matcher_load(ctx, MATCHCL_ROMA, NULL, &roma, err,
+                                          sizeof(err));
+
+            if (rc == MATCHCL_OK) {
+                check_run_frees_its_state(roma, &A, &B, LEAK_DENSE, 3);
+                check_run_frees_its_state(roma, &A, &B, LEAK_MATCH_DENSE, 3);
+                matchcl_matcher_free(roma);
+            }
+            else if (rc != MATCHCL_ENOENT && rc != MATCHCL_EOPTIN)
+                CHECK(0, "loading <roma> for the dense run-memory check: %s",
+                      err);
+            else
+                printf("api_check: SKIP: no Roma weights here; the dense "
+                       "run-memory check did not run\n");
+        }
+    }
 
     /* The search: a 384 x 384 chip of B, taken at (64, 64), searched
      * in the whole of B. The matcher is loaded again: the match above
