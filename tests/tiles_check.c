@@ -222,6 +222,27 @@ static void test_dedup(void)
                 raw.v[i].y1 >= 32)
                 ok = 0;
         check(ok, "no dedup: coordinates in the region");
+        /* The matcher worked in tile-local pixels on both sides, so the
+         * merge has to shift the B side by the tile's origin as well:
+         * every match keeps the fake shift (3, 1), whichever tile it
+         * came from. (P13 found this shift missing: only the A side
+         * went to region coordinates, so a multi-tile run reported the
+         * B side in tile-local cells.) No bounds check here: this fake
+         * matcher lies by two cells on purpose, so its B side can fall
+         * past the region's edge. */
+        ok = raw.n == 20;
+        for (i = 0; ok && i < raw.n; i++)
+            ok = raw.v[i].x2 - raw.v[i].x1 == 3 &&
+                 raw.v[i].y2 - raw.v[i].y1 == 1;
+        check(ok, "no dedup: the B side is in region coordinates too");
+        /* And the second tile's matches really carry its origin: the
+         * tiles are [0, 80) and [48, 128), so a shifted one starts at
+         * 48 + 3 at the earliest. */
+        ok = 0;
+        for (i = 0; i < raw.n; i++)
+            if (raw.v[i].x1 >= 48 && raw.v[i].x2 >= 51)
+                ok++;
+        check(ok > 0, "no dedup: the second tile's B side carries its origin");
         free(raw.v);
     }
     free(out.v);

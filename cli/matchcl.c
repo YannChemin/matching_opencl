@@ -52,6 +52,9 @@ struct globals {
     int tile, overlap, window, dedup_radius, num, seed_set;
     double certainty, max_cycle;
     unsigned long long seed;
+    /* The search options. */
+    int stride;
+    double keep_score;
     /* The estimate options. */
     const char *model, *method;
     double threshold, confidence;
@@ -65,6 +68,7 @@ struct globals {
 static void usage(FILE *f)
 {
     fputs("Usage: matchcl [options] match A B\n"
+          "       matchcl [options] search A B\n"
           "       matchcl [options] dense A B\n"
           "       matchcl [options] estimate A B\n"
           "       matchcl [options] info\n"
@@ -80,6 +84,10 @@ static void usage(FILE *f)
           "  match A B        the matches, as JSON, NPZ or CSV (-o, by the\n"
           "                   extension; CSV on stdout without -o, JSON\n"
           "                   with --json)\n"
+          "  search A B       the matches of A found inside B, in the same\n"
+          "                   outputs: A slides over B in windows of A's\n"
+          "                   size, the windows that scored the query are\n"
+          "                   kept and their matches merged into B's cells\n"
           "  dense A B        the dense shift field, as GeoTIFFs in A's\n"
           "                   georeferencing: <base>_dx.tif, _dy.tif,\n"
           "                   _certainty.tif and _sd.tif where the matcher\n"
@@ -104,7 +112,7 @@ static void usage(FILE *f)
           "      --precision P    fp32 (default) or fp16 weight storage\n"
           "      --no-metamonitor do not write the MetaMonitor slot\n"
           "\n"
-          "Run options (match, dense, estimate):\n"
+          "Run options (match, search, dense, estimate):\n"
           "      --tile N         tile side in cells (default 1024)\n"
           "      --overlap N      tile overlap in cells (default 0)\n"
           "      --certainty X    keep matches of at least this certainty\n"
@@ -116,6 +124,16 @@ static void usage(FILE *f)
           "                       whole-image shift (0: the whole of B)\n"
           "      --dedup-radius N merge radius across tiles (default\n"
           "                       max(2, overlap/8), off without overlap)\n"
+          "\n"
+          "Search options (search; tile= and overlap= do not apply -- the\n"
+          "window is the tile, and dedup-radius defaults to 2 cells):\n"
+          "      --stride N      window step in cells (0: the query's own\n"
+          "                      size; wider leaves gaps, and the last\n"
+          "                      window of a row or column shifts back to\n"
+          "                      B's edge)\n"
+          "      --keep-score X  keep the windows scoring at least this\n"
+          "                      fraction of the best window's (0: the\n"
+          "                      default, 0.5)\n"
           "\n"
           "Estimate options (estimate):\n"
           "      --model M        similarity|affine (default)|homography|\n"
@@ -826,6 +844,17 @@ static void build_match_opts(const struct globals *g,
         mo->max_cycle = g->max_cycle;
 }
 
+static void build_search_opts(const struct globals *g,
+                              struct matchcl_search_options *so)
+{
+    matchcl_search_options_default(so);
+    build_match_opts(g, &so->match);
+    if (g->stride > 0)
+        so->stride = g->stride;
+    if (g->keep_score > 0)
+        so->keep_score = g->keep_score;
+}
+
 /* ---- match ----------------------------------------------------------------
  */
 
@@ -875,6 +904,118 @@ static int cmd_match(const struct globals *g, int npos, char **pos)
     }
     build_match_opts(g, &mo);
     rc = matchcl_match(m, &A, &B, &mo, &matches, err, sizeof(err));
+    if (rc != MATCHCL_OK) {
+        fprintf(stderr, "matchcl: %s\n", err);
+        goto out;
+    }
+
+    /* The matches: -o by extension, else CSV or JSON on stdout. */
+    if (g->output) {
+        const char *dot = strrchr(g->output, '.');
+        const char *slash = strrchr(g->output, '/');
+        const char *ext = dot && (!slash || dot > slash) ? dot : "";
+
+        if (!strcmp(ext, ".npz"))
+            rc = matchcl_write_npz(matches, g->output, err, sizeof(err));
+        else if (!strcmp(ext, ".json"))
+            rc = matchcl_write_json(matches, g->output, err, sizeof(err));
+        else {
+            FILE *f = fopen(g->output, "w");
+
+            if (!f) {
+                snprintf(err, sizeof(err), "cannot write <%s>: %s", g->output,
+                         strerror(errno));
+                rc = MATCHCL_EIO;
+            }
+            else {
+                rc = write_csv(matches, f);
+                if (fclose(f) && rc == MATCHCL_OK)
+                    rc = MATCHCL_EIO;
+            }
+        }
+        if (rc != MATCHCL_OK) {
+            fprintf(stderr, "matchcl: %s\n", err);
+            goto out;
+        }
+        warnf(g, "matchcl: %d matches to %s", matches->n, g->output);
+    }
+    else if (g->json)
+        rc = write_json_stdout(matches);
+    else {
+        rc = write_csv(matches, stdout);
+        if (rc == MATCHCL_OK)
+            rc = fflush(stdout) == 0 ? MATCHCL_OK : MATCHCL_EIO;
+    }
+    if (rc != MATCHCL_OK) {
+        fprintf(stderr, "matchcl: cannot write the matches\n");
+        goto out;
+    }
+    warnf(g, "matchcl: %d matches (%s on %s)", matches->n,
+          matchcl_matcher_name(kind), matchcl_ctx_device_name(ctx));
+out:
+    matchcl_matches_free(matches);
+    matchcl_matcher_free(m);
+    matchcl_ctx_destroy(ctx);
+    matchcl_image_free(&A);
+    matchcl_image_free(&B);
+    free(bufA);
+    free(bufB);
+    free(vA);
+    free(vB);
+    geo_free(&geoA);
+    geo_free(&geoB);
+    return rc == MATCHCL_OK ? 0 : 1;
+}
+
+/* ---- search ---------------------------------------------------------------
+ */
+
+static int cmd_search(const struct globals *g, int npos, char **pos)
+{
+    char err[512], *e = NULL;
+    struct matchcl_image A, B;
+    struct img_geo geoA, geoB;
+    unsigned char *bufA = NULL, *bufB = NULL;
+    unsigned char *vA = NULL, *vB = NULL;
+    struct matchcl_ctx *ctx = NULL;
+    matchcl_matcher *m = NULL;
+    struct matchcl_matches *matches = NULL;
+    struct matchcl_search_options so;
+    enum matchcl_matcher kind;
+    const char *pathA, *pathB;
+    int rc = 1;
+
+    if (npos != 3) {
+        fprintf(stderr, "matchcl: search takes two images\n");
+        return 2;
+    }
+    pathA = pos[1];
+    pathB = pos[2];
+    rc = read_image(pathA, &A, &geoA, &bufA, &vA, &e);
+    if (rc != MATCHCL_OK) {
+        fprintf(stderr, "matchcl: %s\n", e);
+        free(e);
+        goto out;
+    }
+    rc = read_image(pathB, &B, &geoB, &bufB, &vB, &e);
+    if (rc != MATCHCL_OK) {
+        fprintf(stderr, "matchcl: %s\n", e);
+        free(e);
+        matchcl_image_free(&A);
+        goto out;
+    }
+    ctx = build_ctx(g, err, sizeof(err));
+    if (!ctx) {
+        fprintf(stderr, "matchcl: %s\n", err);
+        goto out;
+    }
+    m = load_matcher(g, ctx, &kind, err, sizeof(err));
+    if (!m) {
+        fprintf(stderr, "matchcl: %s\n", err);
+        goto out;
+    }
+    build_search_opts(g, &so);
+    rc = matchcl_search(m, &A, &B, &so, &matches, err, sizeof(err));
     if (rc != MATCHCL_OK) {
         fprintf(stderr, "matchcl: %s\n", err);
         goto out;
@@ -2229,6 +2370,8 @@ enum {
     O_MAX_CYCLE,
     O_WINDOW,
     O_DEDUP_RADIUS,
+    O_STRIDE,
+    O_KEEP_SCORE,
     O_MODEL,
     O_METHOD,
     O_THRESHOLD,
@@ -2254,6 +2397,8 @@ static struct option long_opts[] = {
     {"max-cycle", required_argument, NULL, O_MAX_CYCLE},
     {"window", required_argument, NULL, O_WINDOW},
     {"dedup-radius", required_argument, NULL, O_DEDUP_RADIUS},
+    {"stride", required_argument, NULL, O_STRIDE},
+    {"keep-score", required_argument, NULL, O_KEEP_SCORE},
     {"model", required_argument, NULL, O_MODEL},
     {"method", required_argument, NULL, O_METHOD},
     {"threshold", required_argument, NULL, O_THRESHOLD},
@@ -2322,6 +2467,12 @@ int main(int argc, char **argv)
         case O_DEDUP_RADIUS:
             g.dedup_radius = atoi(optarg);
             break;
+        case O_STRIDE:
+            g.stride = atoi(optarg);
+            break;
+        case O_KEEP_SCORE:
+            g.keep_score = atof(optarg);
+            break;
         case O_MODEL:
             g.model = optarg;
             break;
@@ -2373,6 +2524,8 @@ int main(int argc, char **argv)
     cmd = argv[optind];
     if (!strcmp(cmd, "match"))
         rc = cmd_match(&g, npos, &argv[optind]);
+    else if (!strcmp(cmd, "search"))
+        rc = cmd_search(&g, npos, &argv[optind]);
     else if (!strcmp(cmd, "dense"))
         rc = cmd_dense(&g, npos, &argv[optind]);
     else if (!strcmp(cmd, "estimate"))

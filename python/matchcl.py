@@ -172,6 +172,14 @@ class _MatchOptions(ctypes.Structure):
     ]
 
 
+class _SearchOptions(ctypes.Structure):
+    _fields_ = [
+        ("match", _MatchOptions),
+        ("stride", ctypes.c_int),
+        ("keep_score", ctypes.c_double),
+    ]
+
+
 class _EstimateOptions(ctypes.Structure):
     _fields_ = [
         ("model", ctypes.c_int),
@@ -404,6 +412,13 @@ _lib.matchcl_match_dense.argtypes = [ctypes.c_void_p, ctypes.POINTER(_Image),
                                      ctypes.POINTER(ctypes.POINTER(_Field)),
                                      _c_str, _c_sz]
 _lib.matchcl_match_dense.restype = _c_int
+_lib.matchcl_search_options_default.argtypes = [ctypes.POINTER(_SearchOptions)]
+_lib.matchcl_search.argtypes = [ctypes.c_void_p, ctypes.POINTER(_Image),
+                                ctypes.POINTER(_Image),
+                                ctypes.POINTER(_SearchOptions),
+                                ctypes.POINTER(ctypes.POINTER(_Matches)),
+                                _c_str, _c_sz]
+_lib.matchcl_search.restype = _c_int
 _lib.matchcl_field_free.argtypes = [ctypes.POINTER(_Field)]
 _lib.matchcl_write_json.argtypes = [ctypes.POINTER(_Matches), _c_str, _c_str,
                                     _c_sz]
@@ -1060,6 +1075,57 @@ class Matcher:
         opts.window = int(window)
         opts.dedup_radius = int(dedup_radius)
         return self._run(a, b, valid, valid_b, opts, dense=False)
+
+    def search(self, a, b, valid=None, valid_b=None, stride=0,
+               keep_score=0.0, certainty=None, threshold=None, num=0, seed=0,
+               max_cycle=0.0, window=0, dedup_radius=0):
+        """Search image a inside image b: a Matches whose (x2, y2) are
+        in b's whole-image cells.
+
+        a (the query) must be no larger than b (the reference) on both
+        sides: a window of a's size slides over b, every window is
+        matched as match() matches two images of one size, the windows
+        scoring at least keep_score of the best window's are kept, and
+        their matches merge -- the duplicates of the neighbouring
+        windows merged at dedup_radius cells (0: the default, 2;
+        negative keeps every match). stride is the window step (0: a's
+        own size, the windows covering b without overlap); keep_score
+        keeps the windows scoring at least that fraction of the best
+        one (0: the default, 0.5). certainty, num, seed, max_cycle and
+        window are match()'s run options of one window (window= compares
+        the whole-image shift, which includes the window's own offset:
+        give it only when you know roughly where a sits in b). tile= and
+        overlap= do not apply: the window is the tile. A matcher keeps
+        its first run's geometry, and the window size is the query's:
+        load the matcher again for another query size."""
+        if certainty is None:
+            certainty = threshold
+        if certainty is None:
+            certainty = 0.0
+        opts = _SearchOptions()
+        _lib.matchcl_search_options_default(ctypes.byref(opts))
+        opts.match.certainty = float(certainty)
+        opts.match.num = int(num)
+        opts.match.seed = int(seed)
+        opts.match.max_cycle = float(max_cycle)
+        opts.match.window = int(window)
+        opts.match.dedup_radius = int(dedup_radius)
+        opts.stride = int(stride)
+        opts.keep_score = float(keep_score)
+        ia = _ImageRef(a, valid)
+        ib = _ImageRef(b, valid_b)
+        err = _errbuf()
+        try:
+            out = ctypes.POINTER(_Matches)()
+            rc = _lib.matchcl_search(
+                self._m, ctypes.byref(ia.img), ctypes.byref(ib.img),
+                ctypes.byref(opts), ctypes.byref(out), err,
+                ctypes.sizeof(err))
+            _check(rc, err)
+            return Matches(out)
+        finally:
+            ia.close()
+            ib.close()
 
     def dense(self, a, b, valid=None, valid_b=None, tile=1024, overlap=0,
               max_cycle=0.0, window=0):

@@ -129,6 +129,50 @@ def test_dense_needs_the_roma_family(matcher, pair):
     assert ei.value.code == matchcl.EINVAL
 
 
+def test_search_finds_a_chip(ctx):
+    """A chip of a bigger image, found by a search. The merged matches
+    are in the reference's whole-image cells, so their shift is the
+    chip's place in it. The matcher is loaded for the occasion: the
+    window is the query's size, and a matcher keeps the geometry of its
+    first run (the session's matcher is already fixed at the pair's)."""
+    states = [w.state for w in matchcl.weights_status("disk")]
+    if not all(s == "present" for s in states):
+        pytest.skip("the disk weights are not all present")
+    b = _texture(320, 320, seed=11)
+    ox, oy = 30, 40
+    q = b[oy:oy + 240, ox:ox + 240]  # a strided view: the module copies it
+    m = ctx.load("disk")
+    try:
+        # The default stride steps by the window's own size: four
+        # windows here, the last of a row shifted back to the edge, so
+        # they overlap and the merge has duplicates to merge.
+        with m.search(q, b) as found:
+            assert found.n > 20
+            dx = found.xb - found.xa
+            dy = found.yb - found.ya
+            near = (np.abs(dx - ox) <= 1.5) & (np.abs(dy - oy) <= 1.5)
+            assert abs(float(np.median(dx)) - ox) <= 1.5
+            assert abs(float(np.median(dy)) - oy) <= 1.5
+            assert float(near.mean()) >= 0.6, found.n
+            # A finer stride covers the same place with more windows.
+            with m.search(q, b, stride=32) as fine:
+                assert fine.n > 20
+                fdx = fine.xb - fine.xa
+                fdy = fine.yb - fine.ya
+                assert abs(float(np.median(fdx)) - ox) <= 1.5
+                assert abs(float(np.median(fdy)) - oy) <= 1.5
+    finally:
+        m.close()
+
+
+def test_search_needs_a_query_no_larger_than_the_reference(matcher, pair):
+    a, b = pair
+    with pytest.raises(matchcl.Error) as ei:
+        matcher.search(b, a[:10])
+    assert ei.value.code == matchcl.EINVAL
+    assert "no larger" in str(ei.value)
+
+
 def test_valid_mask(pair, matcher):
     a, b = pair
     valid = np.ones(a.shape, dtype=np.uint8)

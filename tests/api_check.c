@@ -459,7 +459,7 @@ static void test_matcher_and_run(const char *json_dir)
     float *A1 = malloc((size_t)TEX * TEX * 8 * sizeof(float));
     float *B1 = A1 ? A1 + (size_t)TEX * TEX : NULL;
     float *a3 = B1 ? B1 + (size_t)TEX * TEX : NULL;
-    float *b3 = a3 ? a3 + (size_t)TEX * TEX : NULL;
+    float *b3 = a3 ? a3 + (size_t)TEX * TEX * 3 : NULL;
     struct matchcl_image A, B;
     struct matchcl_matches *matches = NULL;
     struct matchcl_match_options mo;
@@ -560,8 +560,14 @@ static void test_matcher_and_run(const char *json_dir)
             for (j = 0; j < matches->n; j++) {
                 dx[j] = matches->x2[j] - matches->x1[j];
                 dy[j] = matches->y2[j] - matches->y1[j];
-                CHECK(matches->cost[j] > 0.0f && matches->cost[j] <= 1.0f,
-                      "cost %f out of (0, 1]", matches->cost[j]);
+                /* The cost is the matcher's own: lower is better, no
+                 * range promised. This fixture's overlap is pixel for
+                 * pixel identical, so DISK's descriptor distance is
+                 * legitimately 0 there; a negative or non-finite cost
+                 * would be a bug. */
+                CHECK(matches->cost[j] >= 0.0f && isfinite(matches->cost[j]),
+                      "cost %f is not a finite, non-negative distance",
+                      matches->cost[j]);
                 if (fabsf(dx[j] - SHIFT_X) <= 1.5f &&
                     fabsf(dy[j] - SHIFT_Y) <= 1.5f)
                     within++;
@@ -663,6 +669,48 @@ static void test_matcher_and_run(const char *json_dir)
         matchcl_matches_free(m2);
     }
 
+    /* The same pair with a matcher loaded for a small tile instead: the
+     * run then spans four tiles, and three of them have a nonzero
+     * origin. P13 found two bugs here, neither visible with a single
+     * tile: fill_tile() filled every tile but the first column with the
+     * image's left strip, and tiles_run() left the B side of a match in
+     * tile-local cells. */
+    {
+        matchcl_matcher *mt2 = NULL;
+        struct matchcl_match_options mo2;
+        struct matchcl_matches *m2 = NULL;
+
+        matchcl_match_options_default(&mo2);
+        mo2.tile = 256;
+        if (matchcl_matcher_load(ctx, kind, NULL, &mt2, err, sizeof(err)) ==
+            MATCHCL_OK) {
+            CHECK(matchcl_match(mt2, &A, &B, &mo2, &m2, err, sizeof(err)) ==
+                      MATCHCL_OK,
+                  "multi-tile run: %s", err);
+            if (m2 && m2->n > 0) {
+                int j, within = 0;
+
+                for (j = 0; j < m2->n; j++) {
+                    CHECK(m2->x2[j] >= 0.0 && m2->x2[j] < (double)TEX &&
+                          m2->y2[j] >= 0.0 && m2->y2[j] < (double)TEX,
+                          "a multi-tile run reports the B side in tile-local "
+                          "cells: (%f, %f)",
+                          m2->x2[j], m2->y2[j]);
+                    if (fabs(m2->x2[j] - m2->x1[j] - SHIFT_X) <= 1.5 &&
+                        fabs(m2->y2[j] - m2->y1[j] - SHIFT_Y) <= 1.5)
+                        within++;
+                }
+                CHECK(within * 2 >= m2->n,
+                      "multi-tile: only %d of %d matches within 1.5 cells of "
+                      "the shift", within, m2->n);
+            }
+            else
+                CHECK(0, "the multi-tile run found nothing");
+            matchcl_matcher_free(mt2);
+            matchcl_matches_free(m2);
+        }
+    }
+
     /* The dense field, for the Roma family. */
     if (info.dense) {
         matchcl_match_options_default(&mo);
@@ -748,6 +796,82 @@ static void test_matcher_and_run(const char *json_dir)
         matchcl_image_free(&small);
     }
     matchcl_matches_free(matches);
+
+    /* The search: a 384 x 384 chip of B, taken at (64, 64), searched
+     * in the whole of B. The matcher is loaded again: the match above
+     * fixed its geometry at 512 x 512, and the search's window is the
+     * query's size (384), another geometry. The default stride (0)
+     * steps the window by its own size, so the four windows overlap
+     * (the last of a row or column shifts back to B's edge) and the
+     * merge has the neighbours' duplicates to merge. */
+    {
+        struct matchcl_image Q;
+        struct matchcl_search_options so;
+        struct matchcl_matches *sm = NULL;
+        const float *qdata = b3 + ((size_t)64 * TEX + 64) * 3;
+        int reload_failed = 0;
+
+        matchcl_matcher_free(matcher);
+        matcher = NULL;
+        for (i = 0; i < (int)(sizeof(order) / sizeof(order[0])); i++) {
+            int rc = matchcl_matcher_load(ctx, order[i], NULL, &matcher, err,
+                                          sizeof(err));
+
+            if (rc == MATCHCL_OK) {
+                kind = order[i];
+                break;
+            }
+            if (rc != MATCHCL_ENOENT && rc != MATCHCL_EOPTIN) {
+                CHECK(0, "search matcher <%s> load failed: %s",
+                      matchcl_matcher_name(order[i]), err);
+                reload_failed = 1;
+                break;
+            }
+        }
+        if (!matcher && !reload_failed)
+            printf("api_check: no matcher weights for the search; skipped\n");
+        if (matcher) {
+            /* The query references the chip's place in b3 (a stride
+             * over the whole texture row), so nothing is copied. */
+            CHECK(matchcl_image_from_array(qdata, MATCHCL_F32, 3, 384, 384,
+                                           (size_t)TEX * 3, NULL, &Q, err,
+                                           sizeof(err)) == MATCHCL_OK,
+                  "search query image: %s", err);
+            matchcl_search_options_default(&so);
+            CHECK(matchcl_search(matcher, &Q, &B, &so, &sm, err,
+                                 sizeof(err)) == MATCHCL_OK,
+                  "search: %s", err);
+            if (sm) {
+                float *dx = malloc((size_t)sm->n * 2 * sizeof(float));
+                float *dy = dx ? dx + sm->n : NULL;
+                float mdx, mdy;
+                int j, within = 0;
+
+                CHECK(sm->n > 0, "the search must find the chip");
+                if (sm->n > 0 && dx && dy) {
+                    for (j = 0; j < sm->n; j++) {
+                        dx[j] = sm->x2[j] - sm->x1[j];
+                        dy[j] = sm->y2[j] - sm->y1[j];
+                        if (fabsf(dx[j] - 64.0f) <= 1.5f &&
+                            fabsf(dy[j] - 64.0f) <= 1.5f)
+                            within++;
+                    }
+                    mdx = median(dx, sm->n);
+                    mdy = median(dy, sm->n);
+                    CHECK(fabsf(mdx - 64.0f) <= 1.5f &&
+                              fabsf(mdy - 64.0f) <= 1.5f,
+                          "search median shift (%f, %f), expected (64, 64)",
+                          (double)mdx, (double)mdy);
+                    CHECK(within * 2 >= sm->n,
+                          "search: only %d of %d matches within 1.5 cells",
+                          within, sm->n);
+                }
+                free(dx);
+            }
+            matchcl_matches_free(sm);
+            matchcl_image_free(&Q); /* references b3: frees nothing */
+        }
+    }
 
     /* The matcher frees, the context after it. */
     matchcl_matcher_free(NULL); /* must not crash */

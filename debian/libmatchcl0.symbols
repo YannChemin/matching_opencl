@@ -39,6 +39,8 @@ libmatchcl.so.0 libmatchcl0 #MINVER#
  matchcl_precision_parse@Base 0.1.0
  matchcl_profile_name@Base 0.1.0
  matchcl_profile_parse@Base 0.1.0
+ matchcl_search@Base 0.1.1
+ matchcl_search_options_default@Base 0.1.1
  matchcl_version@Base 0.1.0
  matchcl_weights_count@Base 0.1.0
  matchcl_weights_fetch@Base 0.1.0

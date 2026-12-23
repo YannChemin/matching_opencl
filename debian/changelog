@@ -1,3 +1,24 @@
+matchcl (0.1.1) unstable; urgency=medium
+
+  * The global search: matchcl_search(), the "search" command and
+    Matcher.search() locate a query inside a larger reference. A window
+    of the query's size slides over the reference (--stride), every
+    window is one run, the windows that scored the query are kept
+    (--keep-score) and their matches merge into the reference's
+    whole-image cells, the neighbouring windows' duplicates merged. Two
+    new symbols; the ABI stays 1.
+  * Fix fill_tile(): tiles past the first column were filled with the
+    image's left strip, so every run whose reference spanned more than
+    one tile column matched the wrong pixels.
+  * Fix tiles_run(): the B side of a match was left in tile-local cells,
+    so a multi-tile run reported wrong x2 and y2 positions (a 3 x 3 tile
+    run of a pair whose shift is (-60, -40) reported (-572, -552)).
+  * The api_check fixture that hid both: its two three-band buffers
+    overlapped. Its cost assertion now checks the documented contract
+    (finite, non-negative) instead of a range never promised.
+
+ -- Yann Chemin <dr.yann.chemin@gmail.com>  Wed, 23 Dec 2026 15:35:11 +0100
+
 matchcl (0.1.0) unstable; urgency=medium
 
   * Initial release: learned image matching -- RoMa, RoMa v2's refiners,

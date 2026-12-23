@@ -479,6 +479,149 @@ the user. Nothing in this repository depends on geovision.
 - Test with a fake `matchcl` module, as the delineatecl and flairhubcl
   tests do; then the expeSiteAlpha drone vs LiDAR HD pair against the 5.7 m of
   report Section 7.17.
+- The chip-into-reference case (geovision's `locate_in_reference` pins a
+  chip inside a larger reference) needs the global search of P13; until
+  it lands, geovision matches same-size pairs and advises cropping the
+  reference to the query's footprint.
+
+### P13: Global search — the query inside the reference (23 December 2026)
+
+`matchcl_match()` matches two images of one size, cell for cell (the
+tile loop); geovision's `locate_in_reference()` pins a chip inside a
+larger reference — the search the torch RoMa path did by resizing both
+images to its 560 x 560 coarse grid. The user decided (23 December)
+the search belongs in the library.
+
+**Design: the window loop above the matcher, not in it.** The matcher
+vtable (`matcher.h`) takes one tile geometry for both images, so a
+200 x 200 query and an 800 x 800 reference cannot share one run;
+instead a window of the query's size slides over the reference, one
+full same-size run per window, and the results merge. Everything
+existing is reused: `fill_tile()`, `run_alloc()`'s geometry pinning,
+the matcher vtable, `survives()`, `mc_sample()`. New: `src/search.c` —
+the window plan (rectangular, the query's size, `tiles_rect`'s
+shift-back rule for the last window of a row or column), the window
+scoring, the merge.
+
+- **API**: `matchcl_search()` + `struct matchcl_search_options`
+  {the run options of one window (`tile`/`overlap` do not apply — the
+  window is the tile), `stride`, `keep_score`}. Output: the same
+  `matchcl_matches`, `(x1, y1)` in A, `(x2, y2)` in **B's whole-image
+  cells**. A no larger than B on both sides; equal sizes degenerate to
+  the single window. `matchcl_match()` keeps its same-size check.
+- **Scoring**: a window scores by the number of its matches at least
+  as confident as `certainty=` (0.5 when that is 0); the windows at
+  least `keep_score` x the best (default 0.5) are kept. Every window
+  run matches the whole query, so the kept windows' matches merge with
+  a dedup at `dedup_radius` cells (default 2, in B): the same scene
+  point from two windows lands in one bin, the lower cost wins, ties
+  to the better-scoring window. Then the run's filters and sampling
+  (`survives`, `mc_sample`) apply as in `matchcl_match()`.
+- **Cost**: every window is one full run. Measured on the Iris Xe:
+  ~9 s per window for the Roma family whatever the window size (its
+  DINOv2 coarse pass is a fixed 3 x 560 x 560 — a downsampled coarse
+  pass cannot save wall-clock here, only windows can), 0.25-2.6 s for
+  eloftr/matchanything. Narrow B (crop it to where the query can be)
+  or raise `stride=` before searching a large reference; the CLI
+  progress reports the windows.
+- **Geometry pinning**: a matcher keeps its first run's tile geometry
+  (the work buffers are allocated once), and the window size is the
+  query's — a matcher loaded for one query size must be loaded again
+  for another (the existing message says so).
+- **`window=`** compares the whole-image shift `x2 - x1`, which for a
+  search includes the window's own offset: give it only when the
+  caller knows roughly where the query sits in the reference (as
+  geovision does, from the query's own georeferencing).
+- **ABI**: additive — two new symbols; `MATCHCL_ABI_VERSION` stays 1
+  (an old library fails to link the new symbol; it cannot misread
+  memory). The debian symbols file gains the two entries.
+- **Tests**: `tests/search_check.c` (the window plan geometry, the
+  option defaults, the validations that need no device); the run
+  section of `tests/api_check.c` gains the search end to end (a chip
+  of the texture pair, the known offset recovered through the merged
+  matches); `python/tests/test_run_device.py` gains the module's
+  search over the synthetic pair (skipped without device or weights).
+- **geovision (next, its repository)**: `_roma_pairs()` calls
+  `model.search()` when the shapes differ (its cache keys on the
+  shapes already); the per-process matcher cache must evict on the
+  geometry pin. The size pre-check and the crop advice go away.
+
+**Landed (23 December 2026).** `include/matchcl.h` (the API and its
+docs), `src/search.c` (the plan, the scoring, the merge, the grid),
+`src/run.c` and `src/internal.h` (`fill_tile`, `bad_options`,
+`run_alloc`, `survives`, `emit_matches`, `mm_fail` and a new
+`bad_image` are shared with the run now, `bad_images` kept for the
+same-size entries), `cli/matchcl.c` (the `search` command, `--stride`,
+`--keep-score`), `python/matchcl.py` (`Matcher.search()`),
+`debian/libmatchcl0.symbols` (the two symbols, ABI still 1).
+
+Verified on the Iris Xe: `search_check` 0 failures (the plan geometry,
+the shift-back, wide and zero strides, a 18150-plan cross-check, the
+defaults, the validation matrix); `api_check` 0 failures, its search
+section recovering a 384 x 384 chip of the texture pair at (64, 64);
+the python suite 33 passed (the module's search at two strides, and
+the no-larger validation); and the command over the synthetic pair's
+reference (3738 x 2690): a 320 x 320 chip taken at (60, 40), 117
+windows, 26 s with DISK, 363 merged matches, median (60.0, 40.0), 82 %
+of them within 1.5 cells; eloftr over the same 117 windows, 44 s, 178
+matches, median (60.02, 40.02), 86 % near; the Roma family over a
+512 x 512 chip in a 1024 x 1024 reference (four windows, 48 s), 790
+matches, median (300.02, 299.95), all of them near — the ~9 s per
+window of its fixed 560 x 560 coarse pass is the whole bill. (The
+`expeSiteAlpha_lidar` goldens are no reference for a search: the
+addon's own point clouds on that pair have no mode at all — its DISK
+run keeps 16 of 1160 as inliers and its dense matchers return 1 to 142
+points — which is what TODO P8 meant by that pair needing the
+query-against-region mode. The search's end-to-end truth is the
+synthetic pair, where the offset is known to the cell.)
+
+**Three bugs this work found, all fixed.**
+
+1. `src/run.c`'s `fill_tile()` advanced the row pointer by `y0` but
+   read the pixels from column 0: **every tile but the first column of
+   a multi-column run was filled with the image's left strip**, while
+   its validity and its coordinates used the true `x0`. It came in with
+   the function itself (`f3736ab`, 21 December), so it is in the
+   installed packages and in every `match`/`estimate`/`dense` run whose
+   reference spans more than one tile column since then (the addon's
+   goldens are older than it and are unaffected; `expeSiteAlpha_lidar`,
+   1768 columns, is the pair that has two tile columns).
+2. `src/tiles.c`'s `tiles_run()` shifted the A side of a match into
+   region pixels and left the **B side in tile-local cells**: with a
+   tile of 512, a 1200 x 1200 pair whose shift is (-60, -40) reported a
+   median of (-572, -552) and not one correct match; with the shift
+   applied to both sides the same run is exact (median (-60.00, -40.00),
+   85 % of its 2010 matches within 1.5 cells, against 0 % before). The
+   matchers work in tile-local pixels on both sides (`matcher_tile`'s
+   `x0` and `y0` are "for diagnostics"), so the merge owes both sides
+   the same shift.
+3. `tests/api_check.c` laid `b3` out at `a3 + TEX*TEX` instead of
+   `a3 + 3*TEX*TEX`, so `a3`'s fill overwrote the first two thirds of
+   `b3`: the match section had been passing on a fixture that was two
+   thirds the A texture, and the search section failed on it. Fixed;
+   the layout is what its comment says. The section's cost assertion
+   went with it: the header promises only "lower is better", and with
+   the fixture corrected DISK's descriptor distance is legitimately 0
+   where the two images are pixel for pixel identical, so the check is
+   now "finite and non-negative".
+
+Nothing caught 1 and 2 because every validation that checked positions
+checked a **single** tile (offsets 0): `tiles_check`'s goldens check the
+plan, its lattice checked only `x1`/`y1`, and the selftest pairs are one
+tile. They are covered now: `tiles_check` asserts the fake matcher's
+shift survives the merge on both sides, and `api_check` runs the texture
+pair again with `tile = 256` (four tiles, three with a nonzero origin),
+asserting the B side lands in whole-image cells and the shift comes
+back. Both fail against the old code (verified by reverting the two
+lines). **Rebuild the packages, and rerun any comparison of this library
+against the addon on a reference wider than the tile.**
+
+**Known, not fixed (pre-existing, `6d06bb0`):** the success paths of
+`matchcl_match()`, `matchcl_dense()` and `matchcl_match_dense()` never
+free the run state (`rs`, `img1`, `img2`, `v1`, `v2`) — a few hundred
+KB to a few MB per call, leaking until the process exits. The command
+and the checks exit, so nothing noticed it; a long-lived process (the
+geovision server) would. `search.c` frees everything on both paths.
 
 ## 6. Validation tolerances
 

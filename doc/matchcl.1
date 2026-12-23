@@ -1,11 +1,17 @@
 .\" SPDX-License-Identifier: Unlicense
-.TH MATCHCL 1 "December 2026" "matchcl 0.1.0" "User Commands"
+.TH MATCHCL 1 "December 2026" "matchcl 0.1.1" "User Commands"
 .SH NAME
 matchcl \- match two images with learned matchers on OpenCL devices
 .SH SYNOPSIS
 .B matchcl
 [\fIoptions\fR]
 .B match
+.I A
+.I B
+.br
+.B matchcl
+[\fIoptions\fR]
+.B search
 .I A
 .I B
 .br
@@ -112,6 +118,43 @@ plus
 and
 .B cycle
 where the matcher gives them.
+.TP
+.B search \fIA\fR \fIB\fR
+The matches of
+.I A
+found inside
+.IB B ,
+in the same outputs as
+.BR match ,
+the shift of the result being
+.IR A 's
+place in
+.IB B :
+a window of
+.IR A 's
+size slides over
+.IB B
+(\fB\-\-stride\fR), every window is matched as
+.B match
+matches two images of one size, the windows that scored the query are
+kept (\fB\-\-keep\-score\fR), and their matches merge into
+.IR B 's
+whole-image cells, the neighbouring windows' duplicates merged at
+.BR \-\-dedup\-radius
+cells (default 2 here).
+.I A
+must be no larger than
+.IB B
+on both sides, and equal sizes give the single window of
+.BR match .
+Every window is a full run, so a large reference costs its number of
+windows: crop
+.IB B
+to where
+.I A
+can be, or widen
+.BR \-\-stride ,
+before searching a whole scene.
 .TP
 .B dense \fIA\fR \fIB\fR
 The dense shift field, as GeoTIFFs in
@@ -267,6 +310,27 @@ cells of the whole-image shift (default 0: the whole of
 .B \-\-dedup\-radius " \fIN\fR"
 The merge radius across tiles (default max(2, overlap/8); off without
 overlap).
+.SS Search options (search)
+.TP
+.B \-\-stride " \fIN\fR"
+The window step in cells (default 0:
+.IR A 's
+own size, the windows covering
+.IB B
+without overlap). Wider than
+.IR A 's
+size leaves the query unfound between windows; the last window of a row
+or column shifts back to
+.IR B 's
+edge either way.
+.TP
+.B \-\-keep\-score " \fIX\fR"
+Keep the windows scoring at least
+.I X
+of the best window's score. A window scores by the number of its matches
+at least as confident as
+.BR \-\-certainty
+(0.5 when that is 0); default 0.5.
 .SS Estimate options (estimate)
 .TP
 .B \-\-model " \fBM\fR"

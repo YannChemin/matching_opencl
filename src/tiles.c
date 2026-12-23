@@ -252,6 +252,11 @@ void tiles_run(const struct tiles_plan *p, const struct tiles_opts *o,
                 depth = db;
             m.x1 = X;
             m.y1 = Y;
+            /* The matcher worked in tile-local pixels on both sides (the
+             * tile's x0 and y0 are diagnostics to it), so the B side
+             * needs the same shift the A side just got. */
+            m.x2 += (double)x0;
+            m.y2 += (double)y0;
             if (np == pcap) {
                 pcap = pcap ? 2 * pcap : 1024;
                 pend = mc_realloc(pend, (size_t)pcap * sizeof(*pend));

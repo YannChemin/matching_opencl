@@ -115,8 +115,29 @@ Work in progress; TODO.md is the authoritative work plan.
 - P10 decided — the matchanything family ships in the published
   packages (the user's call, 2026-12-21), accepting the
   licence-compatibility risk TODO Section 7 records; recorded in
-  `doc/p9.md`. P11 (the addon links the library, needs the go-ahead)
-  and P12 (geovision) to come (TODO.md).
+  `doc/p9.md`. P11 (the addon links the library) was left not taken.
+- **P12** done — geovision's matching adapters call this library
+  (its own repository: `match.py` detects the installed tools and
+  reports structured advice instead of importing torch); the real RoMa
+  path recovered a 3 m offset on a drone pair. Its chip-in-reference
+  case now has `matchcl_search()`.
+- **P13** done (2026-12-23) — the global search: `matchcl_search()`
+  finds a query inside a larger reference. A window of the query's size
+  slides over the reference (`stride=`, `tiles_rect`'s shift-back for
+  the last of a row), one full same-size run per window, the windows
+  scored by their confident matches, the best `keep_score` share kept,
+  their matches merged into the reference's whole-image cells and
+  deduplicated (`src/search.c`; the `search` command, `Matcher.search()`
+  in Python, two new symbols with the ABI unchanged). Measured on Iris
+  Xe: a 320 x 320 chip in a 3738 x 2690 reference, 117 windows, 26 s
+  with DISK, median shift exact, 82 % of the matches within 1.5 cells.
+  Two bugs found on the way, both fixed: `fill_tile()` ignored `x0` for
+  the pixels, so **every multi-column tile run since 21 December
+  matched the image's left strip**, and `tiles_run()` shifted only the A
+  side into region pixels, so a multi-tile run reported the **B side in
+  tile-local cells** (a 3 x 3-tile run whose shift was (-60, -40)
+  reported (-572, -552) before, exact after). Rebuild any installed
+  package older than 23 December; see TODO P13.
 
 ## Build
 
@@ -149,6 +170,7 @@ The command (from the build folder, or installed):
 
     matchcl info                          # devices, profiles, weights
     matchcl match A B -o matches.npz      # the matches (JSON, NPZ, CSV)
+    matchcl search A B -o matches.npz     # A found inside B (--stride)
     matchcl dense A B -m roma_v2ref       # the shift field, GeoTIFFs
     matchcl estimate A B --model affine   # + the fitted transform
     matchcl selftest                      # the golden tests

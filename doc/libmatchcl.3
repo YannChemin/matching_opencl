@@ -1,5 +1,5 @@
 .\" SPDX-License-Identifier: Unlicense
-.TH LIBMATCHCL 3 "December 2026" "matchcl 0.1.0" "Library Functions"
+.TH LIBMATCHCL 3 "December 2026" "matchcl 0.1.1" "Library Functions"
 .SH NAME
 libmatchcl \- learned image matching and robust estimation on OpenCL devices
 .SH SYNOPSIS
@@ -16,6 +16,10 @@ libmatchcl \- learned image matching and robust estimation on OpenCL devices
 .B "    struct matchcl_image *img, char *err, size_t errlen);"
 .B "int matchcl_match(matchcl_matcher *m, const struct matchcl_image *A,"
 .B "    const struct matchcl_image *B, const struct matchcl_match_options *o,"
+.B "    struct matchcl_matches **matches, char *err, size_t errlen);"
+.B "int matchcl_search(matchcl_matcher *m, const struct matchcl_image *A,"
+.B "    const struct matchcl_image *B,"
+.B "    const struct matchcl_search_options *o,"
 .B "    struct matchcl_matches **matches, char *err, size_t errlen);"
 .B "int matchcl_estimate_matches(const struct matchcl_matches *matches,"
 .B "    const struct matchcl_estimate_options *o, struct matchcl_estimate **est,"
@@ -75,7 +79,9 @@ and
 .B MATCHCL_U16
 are converted into a buffer the image owns (divided by 255 and 65535).
 The validity mask (rows * cols bytes, 0 where there is no data) is
-referenced, not owned. The run calls need both images the same size; a
+referenced, not owned. The run calls need both images the same size,
+.B matchcl_search
+excepted, which takes a query no larger than its reference; a
 1-band image stands for grey and is replicated to R = G = B at tile
 preparation.
 .PP
@@ -88,6 +94,38 @@ standard deviation and cycle error where the matcher gives them.
 .B matchcl_dense
 returns the whole shift field instead (the Roma family only), NaN where
 there is no match.
+.PP
+.B matchcl_search
+finds
+.I A
+inside a larger
+.IB B :
+a window of
+.IR A 's
+size slides over
+.IB B
+(the options'
+.BR stride ,
+the last window of a row or column shifting back to the edge), one
+same-size run per window, the windows scored by the number of their
+matches at least as confident as
+.BR certainty ,
+at least
+.B keep_score
+of the best window's score kept, and their matches merged into
+.IR B 's
+whole-image cells. The duplicates of the neighbouring windows merge at
+.B dedup_radius
+cells, the lower cost winning.
+.I A
+must be no larger than
+.IB B
+on both sides, and equal sizes give the single run of
+.BR matchcl_match .
+A matcher keeps the tile geometry of its first run and the window is the
+query's size: another query size needs another
+.BR matchcl_matcher_load .
+Every window is a full run, so the bill is the number of windows.
 .PP
 .B matchcl_estimate
 fits a model to flat points (x, y, X, Y doubles) with an optional PROSAC

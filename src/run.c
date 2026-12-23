@@ -74,15 +74,16 @@ static void set_err(char *err, size_t errlen, const char *fmt, ...)
 }
 
 /* The MetaMonitor slot of a failed run (best effort; nothing without a
- * spool, and nothing when the caller gave its own progress callback). */
-static void mm_fail(struct matchcl_ctx *ctx, const char *detail)
+ * spool, and nothing when the caller gave its own progress callback).
+ * Shared with search.c. */
+void mm_fail(struct matchcl_ctx *ctx, const char *detail)
 {
     if (ctx && ctx->mm.dir[0])
         mm_write(&ctx->mm, "matchcl", 0, detail, "failed", 1);
 }
 
-static int bad_options(const struct matchcl_match_options *o, char *err,
-                       size_t errlen)
+int bad_options(const struct matchcl_match_options *o, char *err,
+                size_t errlen)
 {
     if (o->tile < 0) {
         set_err(err, errlen, "tile= must not be negative (0: %d)",
@@ -113,8 +114,12 @@ static int bad_options(const struct matchcl_match_options *o, char *err,
     return 0;
 }
 
-static int bad_images(const struct matchcl_image *A,
-                      const struct matchcl_image *B, char *err, size_t errlen)
+/* The per-image checks the run calls share (matchcl_match and the
+ * search alike): both images there, with data, at least 1 x 1 cells,
+ * 1 to 3 bands, a stride covering a row, and the same number of
+ * bands. */
+int bad_image(const struct matchcl_image *A, const struct matchcl_image *B,
+              char *err, size_t errlen)
 {
     if (!A || !B) {
         set_err(err, errlen, "A and B must not be NULL");
@@ -137,15 +142,23 @@ static int bad_images(const struct matchcl_image *A,
         set_err(err, errlen, "stride= must be at least cols * bands");
         return 1;
     }
+    if (A->bands != B->bands) {
+        set_err(err, errlen, "A and B must carry the same number of bands");
+        return 1;
+    }
+    return 0;
+}
+
+static int bad_images(const struct matchcl_image *A,
+                      const struct matchcl_image *B, char *err, size_t errlen)
+{
+    if (bad_image(A, B, err, errlen))
+        return 1;
     if (A->rows != B->rows || A->cols != B->cols) {
         set_err(err, errlen,
                 "A and B must be the same size (%d x %d against %d x %d): "
                 "the tile loop matches them cell for cell",
                 A->rows, A->cols, B->rows, B->cols);
-        return 1;
-    }
-    if (A->bands != B->bands) {
-        set_err(err, errlen, "A and B must carry the same number of bands");
         return 1;
     }
     return 0;
@@ -175,9 +188,9 @@ static int bad_overlap(const struct matchcl_match_options *o, int multiple,
 /* One tile of an image into the padded (3, H, W) buffer and its packed
  * h x w validity: the addon's tile_input(), with the 1-band grey
  * replicated to R = G = B. */
-static void fill_tile(const struct matchcl_image *img, float *out,
-                      unsigned char *valid, int x0, int y0, int w, int h, int H,
-                      int W)
+void fill_tile(const struct matchcl_image *img, float *out,
+               unsigned char *valid, int x0, int y0, int w, int h, int H,
+               int W)
 {
     size_t plane = (size_t)H * W;
     int x, y, b;
@@ -185,7 +198,8 @@ static void fill_tile(const struct matchcl_image *img, float *out,
     memset(out, 0, 3 * plane * sizeof(*out));
     memset(valid, 0, (size_t)H * W);
     for (y = 0; y < h; y++) {
-        const float *src = img->data + (size_t)(y0 + y) * img->stride;
+        const float *src =
+            img->data + (size_t)(y0 + y) * img->stride + (size_t)x0 * img->bands;
 
         for (x = 0; x < w; x++) {
             size_t o = (size_t)y * W + x;
@@ -243,8 +257,8 @@ static int match_tile_fn(void *user, int i, int x0, int y0, int w, int h,
 /* The geometry the first run fixes: the tile side the matcher rounds to
  * its multiple, and the work buffers of that side (the addon allocates
  * once per run; a second geometry needs a second matcher). */
-static void run_alloc(struct matchcl_matcher_s *w, const struct tiles_plan *p,
-                      int rows, int cols, int want_cycle)
+void run_alloc(struct matchcl_matcher_s *w, const struct tiles_plan *p,
+               int rows, int cols, int want_cycle)
 {
     int multiple = w->m.multiple;
     int H, W;
@@ -275,8 +289,7 @@ static void run_alloc(struct matchcl_matcher_s *w, const struct tiles_plan *p,
 
 /* ---- matchcl_match -------------------------------------------------- */
 
-static int survives(const struct match *m,
-                    const struct matchcl_match_options *o)
+int survives(const struct match *m, const struct matchcl_match_options *o)
 {
     if (o->certainty > 0 && m->cost > 1.0 - (float)o->certainty)
         return 0;
@@ -286,6 +299,130 @@ static int survives(const struct match *m,
                           fabs(m->y2 - m->y1) > (double)o->window))
         return 0;
     return 1;
+}
+
+/* The run's matches, filtered and sampled, into the caller's ms (which
+ * it allocates, so an allocation failure keeps the caller's error
+ * code): survives() per match, then mc_sample() by certainty when
+ * num= asks — the draws come back ascending and are compacted in that
+ * order, as the addon's runs do. ml is read, not consumed; the arrays
+ * are the matches' own. */
+void emit_matches(struct matchcl_matches *ms, const struct match_list *ml,
+                  const struct matchcl_match_options *o, int has_sd)
+{
+    int keep = 0, i, k = 0;
+
+    for (i = 0; i < ml->n; i++)
+        keep += survives(&ml->v[i], o);
+    ms->n = keep;
+    if (!keep)
+        return;
+    {
+        double *x1 = mc_calloc((size_t)keep, sizeof(*x1));
+        double *y1 = mc_calloc((size_t)keep, sizeof(*y1));
+        double *x2 = mc_calloc((size_t)keep, sizeof(*x2));
+        double *y2 = mc_calloc((size_t)keep, sizeof(*y2));
+        float *cost = mc_calloc((size_t)keep, sizeof(*cost));
+        float *sd = has_sd ? mc_calloc((size_t)keep, sizeof(*sd)) : NULL;
+        float *cycle = o->max_cycle > 0 ? mc_calloc((size_t)keep, sizeof(*cycle)) : NULL;
+
+        for (i = 0; i < ml->n; i++) {
+            const struct match *m = &ml->v[i];
+
+            if (!survives(m, o))
+                continue;
+            x1[k] = m->x1;
+            y1[k] = m->y1;
+            x2[k] = m->x2;
+            y2[k] = m->y2;
+            cost[k] = m->cost;
+            if (sd)
+                sd[k] = m->sd;
+            if (cycle)
+                cycle[k] = m->cycle;
+            k++;
+        }
+        if (o->num > 0 && keep > o->num) {
+            struct sample_opts so;
+            float *cert = mc_calloc((size_t)keep, sizeof(*cert));
+            float *sx1, *sy1, *sx2, *sy2;
+            int *idx = mc_calloc((size_t)keep, sizeof(*idx));
+            double *tx1, *ty1, *tx2, *ty2;
+            float *tcost, *tsd, *tcycle;
+            int n_out = 0;
+
+            sample_opts_init(&so);
+            so.num = o->num;
+            if (o->seed)
+                so.seed = (unsigned)o->seed;
+            for (i = 0; i < keep; i++)
+                cert[i] = 1.0f - cost[i];
+            /* The sampler ranks in cells of one precision; it keeps
+             * its single-precision input, the positions come out
+             * whole. */
+            sx1 = mc_calloc((size_t)keep, sizeof(*sx1));
+            sy1 = mc_calloc((size_t)keep, sizeof(*sy1));
+            sx2 = mc_calloc((size_t)keep, sizeof(*sx2));
+            sy2 = mc_calloc((size_t)keep, sizeof(*sy2));
+            for (i = 0; i < keep; i++) {
+                sx1[i] = (float)x1[i];
+                sy1[i] = (float)y1[i];
+                sx2[i] = (float)x2[i];
+                sy2[i] = (float)y2[i];
+            }
+            mc_sample(keep, sx1, sy1, sx2, sy2, cert, &so, idx, &n_out);
+            mc_free(cert);
+            mc_free(sx1);
+            mc_free(sy1);
+            mc_free(sx2);
+            mc_free(sy2);
+            /* The draws come back ascending; compact in that order. */
+            tx1 = mc_calloc((size_t)n_out, sizeof(*tx1));
+            ty1 = mc_calloc((size_t)n_out, sizeof(*ty1));
+            tx2 = mc_calloc((size_t)n_out, sizeof(*tx2));
+            ty2 = mc_calloc((size_t)n_out, sizeof(*ty2));
+            tcost = mc_calloc((size_t)n_out, sizeof(*tcost));
+            tsd = sd ? mc_calloc((size_t)n_out, sizeof(*tsd)) : NULL;
+            tcycle = cycle ? mc_calloc((size_t)n_out, sizeof(*tcycle)) : NULL;
+            for (i = 0; i < n_out; i++) {
+                int j = idx[i];
+
+                tx1[i] = x1[j];
+                ty1[i] = y1[j];
+                tx2[i] = x2[j];
+                ty2[i] = y2[j];
+                tcost[i] = cost[j];
+                if (tsd)
+                    tsd[i] = sd[j];
+                if (tcycle)
+                    tcycle[i] = cycle[j];
+            }
+            mc_free(x1);
+            mc_free(y1);
+            mc_free(x2);
+            mc_free(y2);
+            mc_free(cost);
+            mc_free(sd);
+            mc_free(cycle);
+            mc_free(idx);
+            x1 = tx1;
+            y1 = ty1;
+            x2 = tx2;
+            y2 = ty2;
+            cost = tcost;
+            sd = tsd;
+            cycle = tcycle;
+            keep = n_out;
+            ms->n = keep;
+        }
+        ms->x1 = x1;
+        ms->y1 = y1;
+        ms->x2 = x2;
+        ms->y2 = y2;
+        ms->cost = cost;
+        ms->sd = sd;
+        ms->cycle = cycle;
+    }
 }
 
 int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
@@ -305,8 +442,6 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
     struct tiles_plan plan;
     struct tiles_opts topts;
     volatile int code = MATCHCL_EINTERNAL;
-    int i;
-    volatile int keep = 0; /* counted between setjmp() and longjmp() */
 
     if (!w) {
         set_err(err, errlen, "matcher must not be NULL");
@@ -368,130 +503,15 @@ int matchcl_match(matchcl_matcher *matcher, const struct matchcl_image *A,
     progress_reset();
     progress_plan(PG_MATCH, (double)plan.ntiles);
     topts.dedup_radius = o->dedup_radius;
-    {
-        tiles_run(&plan, &topts, match_tile_fn, rs, &rs->ml);
-        for (i = 0; i < rs->ml.n; i++)
-            keep += survives(&rs->ml.v[i], o);
-        ms = calloc(1, sizeof(*ms));
-        if (!ms) {
-            code = MATCHCL_ENOMEM;
-            mc_fatal("out of memory");
-        }
-        ms->n = keep;
-        if (keep) {
-            double *x1 = mc_calloc((size_t)keep, sizeof(*x1));
-            double *y1 = mc_calloc((size_t)keep, sizeof(*y1));
-            double *x2 = mc_calloc((size_t)keep, sizeof(*x2));
-            double *y2 = mc_calloc((size_t)keep, sizeof(*y2));
-            float *cost = mc_calloc((size_t)keep, sizeof(*cost));
-            float *sd =
-                w->m.has_sd ? mc_calloc((size_t)keep, sizeof(*sd)) : NULL;
-            float *cycle = o->max_cycle > 0
-                               ? mc_calloc((size_t)keep, sizeof(*cycle))
-                               : NULL;
-            int k = 0;
-
-            for (i = 0; i < rs->ml.n; i++) {
-                const struct match *m = &rs->ml.v[i];
-
-                if (!survives(m, o))
-                    continue;
-                x1[k] = m->x1;
-                y1[k] = m->y1;
-                x2[k] = m->x2;
-                y2[k] = m->y2;
-                cost[k] = m->cost;
-                if (sd)
-                    sd[k] = m->sd;
-                if (cycle)
-                    cycle[k] = m->cycle;
-                k++;
-            }
-            if (o->num > 0 && keep > o->num) {
-                struct sample_opts so;
-                float *cert = mc_calloc((size_t)keep, sizeof(*cert));
-                float *sx1, *sy1, *sx2, *sy2;
-                int *idx = mc_calloc((size_t)keep, sizeof(*idx));
-                double *tx1, *ty1, *tx2, *ty2;
-                float *tcost, *tsd, *tcycle;
-                int n_out = 0;
-
-                sample_opts_init(&so);
-                so.num = o->num;
-                if (o->seed)
-                    so.seed = (unsigned)o->seed;
-                for (i = 0; i < keep; i++)
-                    cert[i] = 1.0f - cost[i];
-                /* The sampler ranks in cells of one precision; it keeps
-                 * its single-precision input, the positions come out
-                 * whole. */
-                sx1 = mc_calloc((size_t)keep, sizeof(*sx1));
-                sy1 = mc_calloc((size_t)keep, sizeof(*sy1));
-                sx2 = mc_calloc((size_t)keep, sizeof(*sx2));
-                sy2 = mc_calloc((size_t)keep, sizeof(*sy2));
-                for (i = 0; i < keep; i++) {
-                    sx1[i] = (float)x1[i];
-                    sy1[i] = (float)y1[i];
-                    sx2[i] = (float)x2[i];
-                    sy2[i] = (float)y2[i];
-                }
-                mc_sample(keep, sx1, sy1, sx2, sy2, cert, &so, idx, &n_out);
-                mc_free(cert);
-                mc_free(sx1);
-                mc_free(sy1);
-                mc_free(sx2);
-                mc_free(sy2);
-                /* The draws come back ascending; compact in that order. */
-                tx1 = mc_calloc((size_t)n_out, sizeof(*tx1));
-                ty1 = mc_calloc((size_t)n_out, sizeof(*ty1));
-                tx2 = mc_calloc((size_t)n_out, sizeof(*tx2));
-                ty2 = mc_calloc((size_t)n_out, sizeof(*ty2));
-                tcost = mc_calloc((size_t)n_out, sizeof(*tcost));
-                tsd = sd ? mc_calloc((size_t)n_out, sizeof(*tsd)) : NULL;
-                tcycle =
-                    cycle ? mc_calloc((size_t)n_out, sizeof(*tcycle)) : NULL;
-                for (i = 0; i < n_out; i++) {
-                    int j = idx[i];
-
-                    tx1[i] = x1[j];
-                    ty1[i] = y1[j];
-                    tx2[i] = x2[j];
-                    ty2[i] = y2[j];
-                    tcost[i] = cost[j];
-                    if (tsd)
-                        tsd[i] = sd[j];
-                    if (tcycle)
-                        tcycle[i] = cycle[j];
-                }
-                mc_free(x1);
-                mc_free(y1);
-                mc_free(x2);
-                mc_free(y2);
-                mc_free(cost);
-                mc_free(sd);
-                mc_free(cycle);
-                mc_free(idx);
-                x1 = tx1;
-                y1 = ty1;
-                x2 = tx2;
-                y2 = ty2;
-                cost = tcost;
-                sd = tsd;
-                cycle = tcycle;
-                keep = n_out;
-                ms->n = keep;
-            }
-            ms->x1 = x1;
-            ms->y1 = y1;
-            ms->x2 = x2;
-            ms->y2 = y2;
-            ms->cost = cost;
-            ms->sd = sd;
-            ms->cycle = cycle;
-        }
-        mc_free(rs->ml.v); /* the merged matches are copied out */
-        rs->ml.v = NULL;
+    tiles_run(&plan, &topts, match_tile_fn, rs, &rs->ml);
+    ms = calloc(1, sizeof(*ms));
+    if (!ms) {
+        code = MATCHCL_ENOMEM;
+        mc_fatal("out of memory");
     }
+    emit_matches(ms, &rs->ml, o, w->m.has_sd);
+    mc_free(rs->ml.v); /* the merged matches are copied out */
+    rs->ml.v = NULL;
 
     progress_finish();
     mc_leave(&fr);
@@ -780,9 +800,7 @@ MATCHCL_EXPORT int matchcl_match_dense(matchcl_matcher *matcher,
     struct tiles_plan plan;
     struct tiles_opts topts;
     volatile int code = MATCHCL_EINTERNAL;
-    volatile int keep = 0; /* counted between setjmp() and longjmp() */
     size_t n;
-    int i;
 
     if (!w) {
         set_err(err, errlen, "matcher must not be NULL");
@@ -878,49 +896,12 @@ MATCHCL_EXPORT int matchcl_match_dense(matchcl_matcher *matcher,
 
     /* The matches, with matchcl_match()'s filters (no sampling: num=
      * is refused above). */
-    for (i = 0; i < rs->ml.n; i++)
-        keep += survives(&rs->ml.v[i], o);
     ms = calloc(1, sizeof(*ms));
     if (!ms) {
         code = MATCHCL_ENOMEM;
         mc_fatal("out of memory");
     }
-    ms->n = keep;
-    if (keep) {
-        double *x1 = mc_calloc((size_t)keep, sizeof(*x1));
-        double *y1 = mc_calloc((size_t)keep, sizeof(*y1));
-        double *x2 = mc_calloc((size_t)keep, sizeof(*x2));
-        double *y2 = mc_calloc((size_t)keep, sizeof(*y2));
-        float *cost = mc_calloc((size_t)keep, sizeof(*cost));
-        float *sd = w->m.has_sd ? mc_calloc((size_t)keep, sizeof(*sd)) : NULL;
-        float *cycle =
-            o->max_cycle > 0 ? mc_calloc((size_t)keep, sizeof(*cycle)) : NULL;
-        int k = 0;
-
-        for (i = 0; i < rs->ml.n; i++) {
-            const struct match *m = &rs->ml.v[i];
-
-            if (!survives(m, o))
-                continue;
-            x1[k] = m->x1;
-            y1[k] = m->y1;
-            x2[k] = m->x2;
-            y2[k] = m->y2;
-            cost[k] = m->cost;
-            if (sd)
-                sd[k] = m->sd;
-            if (cycle)
-                cycle[k] = m->cycle;
-            k++;
-        }
-        ms->x1 = x1;
-        ms->y1 = y1;
-        ms->x2 = x2;
-        ms->y2 = y2;
-        ms->cost = cost;
-        ms->sd = sd;
-        ms->cycle = cycle;
-    }
+    emit_matches(ms, &rs->ml, o, w->m.has_sd);
     mc_free(rs->ml.v); /* the matches are copied out */
     rs->ml.v = NULL;
 

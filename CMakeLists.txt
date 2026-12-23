@@ -2,7 +2,7 @@
 # LoFTR, MatchAnything, DISK + AdaLAM) and robust estimation with OpenCL.
 # SPDX-License-Identifier: Unlicense
 cmake_minimum_required(VERSION 3.16)
-project(matchcl VERSION 0.1.0 LANGUAGES C)
+project(matchcl VERSION 0.1.1 LANGUAGES C)
 
 include(GNUInstallDirs)
 set(SOVERSION 0)
@@ -46,7 +46,7 @@ add_library(matchcl_obj OBJECT
   src/roma.c src/eloftr.c src/disk.c src/adalam.c
   src/matcher.c src/matcher_roma.c src/matcher_eloftr.c src/matcher_disk.c
   src/models.c src/robust.c src/maxflow.c src/sample.c src/tiles.c
-  src/estimate.c
+  src/search.c src/estimate.c
   ${GENERATED_KERNELS})
 target_include_directories(matchcl_obj PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -119,6 +119,17 @@ if(MATCHCL_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR})
   target_link_libraries(tiles_check PRIVATE matchcl_obj OpenCL::OpenCL m)
   target_compile_definitions(tiles_check PRIVATE _GNU_SOURCE)
+
+  # The P13 search window plan, the option defaults and the searches'
+  # validations (tests/search_check.c); the end-to-end search over a
+  # synthetic pair lives in tests/api_check.c, which needs a device and
+  # weights and skips without them.
+  add_executable(search_check tests/search_check.c)
+  target_include_directories(search_check PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_BINARY_DIR})
+  target_link_libraries(search_check PRIVATE matchcl_obj OpenCL::OpenCL m)
+  target_compile_definitions(search_check PRIVATE _GNU_SOURCE)
 
   add_executable(sample_check tests/sample_check.c)
   target_include_directories(sample_check PRIVATE

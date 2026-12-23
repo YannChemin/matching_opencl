@@ -578,6 +578,69 @@ MATCHCL_EXPORT int matchcl_match(matchcl_matcher *matcher,
 
 MATCHCL_EXPORT void matchcl_matches_free(struct matchcl_matches *matches);
 
+/* ---- Search (P13) ------------------------------------------------------ */
+
+/* Options of matchcl_search. The match options are those of one
+ * window: certainty scores the windows and filters their matches, num
+ * samples the merged result, seed fixes the sample, max_cycle and
+ * window filter, and dedup_radius merges the matches the neighbouring
+ * windows give twice (0: the default, 2 cells; negative: keep every
+ * match). tile and overlap do not apply: the window is the tile, the
+ * query's own size rounded up to the matcher's multiple.
+ *
+ * stride is the window step in cells, per axis; 0 steps by the query's
+ * own size (the windows cover B without overlap, and the last window
+ * of a row or column shifts back to B's edge, keeping its full size,
+ * as tiles_rect does). keep_score keeps the windows scoring at least
+ * that fraction of the best window — a window scores by how many of
+ * its matches carry at least the certainty= certainty, 0.5 when
+ * certainty= is 0; 0 takes the default, 0.5.
+ *
+ * The cost is the matcher's: every window is one full run, and the
+ * Roma family runs at a fixed price whatever the window size (its
+ * DINOv2 coarse pass is 560 x 560 cells). Narrow B — crop it to where
+ * the query can be — or raise stride= before searching a large
+ * reference. */
+struct matchcl_search_options {
+    struct matchcl_match_options match;
+    int stride;
+    double keep_score;
+};
+
+MATCHCL_EXPORT void
+matchcl_search_options_default(struct matchcl_search_options *o);
+
+/* Search A inside B: A (the query) no larger than B (the reference) on
+ * both sides. A window of A's size slides over B (stride= apart, the
+ * last window of a row or column shifted back to B's edge), every
+ * window is matched cell for cell as matchcl_match() matches two images
+ * of one size, the windows scoring at least keep_score x the best are
+ * kept, and their matches merge into B's whole-image cells: (x1, y1)
+ * in A, (x2, y2) in B, the duplicates of the neighbouring windows
+ * merged at dedup_radius= cells — the lower cost wins, ties to the
+ * better-scoring window — and the result filtered (certainty,
+ * max_cycle, window) and sampled (num) as matchcl_match() does.
+ *
+ * window= compares the whole-image shift x2 - x1, which for a search
+ * includes the window's own offset: give it only when the caller knows
+ * roughly where A sits in B.
+ *
+ * A of the same size as B degenerates to the single window; use
+ * matchcl_match() for two images of one size. Every matcher works, the
+ * window loop sitting above it; a matcher keeps its first run's
+ * geometry, and the window size is the query's: load the matcher again
+ * for another query size.
+ *
+ * Returns MATCHCL_OK or a MATCHCL_E* code with the message in err; the
+ * matches are freed by matchcl_matches_free(). */
+MATCHCL_EXPORT int matchcl_search(matchcl_matcher *matcher,
+                                  const struct matchcl_image *A,
+                                  const struct matchcl_image *B,
+                                  const struct matchcl_search_options *opts,
+                                  struct matchcl_matches **matches, char *err,
+                                  size_t errlen);
+
+
 /* The dense shift field of a run: for every cell of A (rows x cols,
  * row-major), the shift to B in cells (dx along the columns, dy along
  * the rows; the images' own orientation, no north-up flip -- the
