@@ -1,0 +1,27 @@
+Package: libmatchcl0
+Source: matchcl
+Version: 0.1.2
+Architecture: amd64
+Maintainer: Yann Chemin <dr.yann.chemin@gmail.com>
+Installed-Size: 341
+Depends: libc6 (>= 2.38), libcurl3t64-gnutls (>= 7.16.2), libgomp1 (>= 4.9), ocl-icd-libopencl1 | libopencl1, ocl-icd-libopencl1 (>= 1.0) | libopencl-1.2-1
+Recommends: intel-opencl-icd | mesa-opencl-icd | pocl-opencl-icd | opencl-icd
+Section: libs
+Priority: optional
+Multi-Arch: same
+Homepage: https://github.com/YannChemin/matching_opencl
+Description: Learned image matching with OpenCL - shared library
+ libmatchcl runs learned image matchers -- RoMa, RoMa v2's refiners,
+ Efficient LoFTR, MatchAnything (opt-in weights) and DISK with AdaLAM --
+ on any OpenCL 1.2 device: integrated, discrete and external GPUs, and
+ CPUs through PoCL. It co-registers a pair of images, optical, SAR or
+ raster, in cells of both, and fits robust transform models (translation,
+ similarity, affine, homography) with MAGSAC++, Graph-Cut RANSAC or
+ SuperANSAC, with inlier counts and RMSE.
+ .
+ Device profiles pick the device (CPU, integrated, discrete, external
+ GPU) and log the reason; fp16 stores weights and activations in half
+ precision. The matcher weights are not included: matchcl fetch downloads
+ them on first run. No Python, PyTorch or CUDA is needed.
+ .
+ This package contains the shared library.

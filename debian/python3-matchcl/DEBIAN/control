@@ -1,0 +1,20 @@
+Package: python3-matchcl
+Source: matchcl
+Version: 0.1.2
+Architecture: all
+Maintainer: Yann Chemin <dr.yann.chemin@gmail.com>
+Installed-Size: 65
+Depends: libmatchcl0 (>= 0.1.2), libmatchcl0 (<< 0.1.2.1~), python3-numpy, python3:any
+Suggests: python3-gdal
+Section: python
+Priority: optional
+Homepage: https://github.com/YannChemin/matching_opencl
+Description: Learned image matching with OpenCL - Python module
+ libmatchcl co-registers pairs of images with learned matchers on any
+ OpenCL 1.2 device and fits robust transform models to the matches.
+ .
+ This package contains the Python 3 module matchcl, which calls the
+ library through ctypes: no PyTorch is needed. Images are numpy arrays,
+ grey or bands, uint8, uint16 or float32, with an optional validity
+ mask; the results are Python objects and numpy arrays, or JSON. The
+ matcher weights are not included.

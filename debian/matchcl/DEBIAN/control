@@ -1,0 +1,22 @@
+Package: matchcl
+Version: 0.1.2
+Architecture: amd64
+Maintainer: Yann Chemin <dr.yann.chemin@gmail.com>
+Installed-Size: 10153
+Depends: libc6 (>= 2.38), libgdal36 (>= 3.0.0), libmatchcl0 (>= 0.1.1)
+Section: science
+Priority: optional
+Multi-Arch: foreign
+Homepage: https://github.com/YannChemin/matching_opencl
+Description: Learned image matching with OpenCL - command-line tool
+ matchcl co-registers pairs of images (any GDAL raster, georeferenced or
+ not) with learned matchers on any OpenCL 1.2 device, and fits robust
+ transform models to the matches: match (JSON, NPZ or CSV), dense (the
+ shift field as GeoTIFFs in the query's georeferencing), estimate (the
+ transform, the inliers, the RMSE, the plausibility and the mapping
+ between the images), info (versions, devices, weights per matcher),
+ fetch (download the missing weights) and selftest (the golden tests in
+ the shipped data folder).
+ .
+ The matcher weights are not included: matchcl fetch downloads them on
+ first run; the opt-in MatchAnything weights are never downloaded.
