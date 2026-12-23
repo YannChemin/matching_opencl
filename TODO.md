@@ -991,15 +991,19 @@ Addon side (`~/dev/i.coregistration.opencl`, at `3832275`):
 - `matching_opencl`: branch `lfs-migrated` pushed (`8a46c5e` =
   `origin/lfs-migrated`): the P11 prep (`6d06bb0`), the LFS test data
   (`f162925`, `5c8a830`) and the AdaLAM options plus the 140 dense
-  golden TIFs (`8a46c5e`, via LFS). `main` = `adb81b9`; whether
-  `lfs-migrated` is merged into `main` is the user's call.
-  Re-measured 23 December: that merge is a **clean fast-forward** —
-  `git merge-base --is-ancestor origin/main HEAD` is true and
-  `git push --dry-run origin HEAD:main` prints `adb81b9..d9e785f`,
-  no force, no LFS upload — so nothing goes unreachable. A note in
-  this file had claimed the merge would delete LFS objects; it was
-  wrong and an agent repeating it would have left `main` stale for
-  nothing. What *is* wrong with the repository: `git lfs fsck` was
+  golden TIFs (`8a46c5e`, via LFS).
+  **Closed 23 December:** `main` went from `adb81b9` to `797c3ae` by
+  `git push origin lfs-migrated:main`, so `main`, `lfs-migrated`,
+  `origin/main` and `origin/lfs-migrated` all name one commit and the
+  default branch now publishes 0.1.2. The merge was a **clean
+  fast-forward** — `git merge-base --is-ancestor origin/main HEAD`
+  is true, and the dry run printed `adb81b9..3519290` with no force and
+  no LFS upload — so nothing went unreachable. A note in this file
+  had claimed the merge would delete LFS objects; it was wrong and an
+  agent repeating it would have left `main` stale for nothing. The
+  refspec push also sidestepped the filter trap in the next entry: no
+  checkout of the old `main` was ever needed. The other thing that *was*
+  wrong with the repository: `git lfs fsck` was
   red, because 9 tif files (`tests/golden/pairs/s2_ream/*`, seven
   `addon_s2_ream__*` dense rasters, 5.9 MB) had gone in as raw git
   blobs although `.gitattributes` puts `*.tif` behind the filter.
@@ -1008,7 +1012,29 @@ Addon side (`~/dev/i.coregistration.opencl`, at `3832275`):
   the working copies — that sub-mode leaves pointers in the tree, so
   GDAL cannot read the files until you run it; verified by opening the
   s2_ream pair and a dense raster afterwards, and `fsck` is green.
-  Pushing `d9e785f` uploads about 5.9 MB of new LFS objects.
+  Pushing it uploaded **7 objects, 3.5 MB**, not 9 files' worth of 5.9 MB:
+  `tests/golden/pairs/s2_ream/{query,reference}.tif` have the same sha256 as the
+  copies already under LFS in `tests/golden/selftest/pairs/s2_ream/`, so GitHub
+  already held both. Content-addressed dedup — worth knowing before you budget a
+  push from the file sizes.
+- **The trap when moving `main` across the migration** (hit the same day, cost a
+  failed merge): checking out the old `main` (`adb81b9`) writes those 9 files as
+  raw bytes and `git status` then reports all 9 as modified, because
+  `.gitattributes` on that commit already routes `*.tif` through the LFS clean
+  filter, which turns the raw worktree bytes into a pointer that does not match
+  the raw blob in the index. The dirt is phantom, so `git checkout -- .` cannot
+  clear it (the filter re-creates the difference) and
+  `git merge --ff-only lfs-migrated` aborts with *your local changes would be
+  overwritten by merge*. What worked: prove nothing is at risk — all 9 files
+  byte-identical to their own committed blobs (`git cat-file -p HEAD:<path> |
+  sha256sum`, compared with the file; `-p` matters, `git cat-file "HEAD:<path>"`
+  silently hashes nothing) — then `git checkout -f lfs-migrated`, which smudges
+  the real bytes back, and move the stale branch with
+  `git branch -f main lfs-migrated` instead of checking it out to merge it.
+  `git push origin lfs-migrated:main` performs the same fast-forward on the
+  remote without any checkout at all. Once `main` sits on the migrated tip the
+  problem cannot come back, and that is verified: both branches are `797c3ae` and
+  both check out with a clean status.
 - `i.coregistration.opencl`: the device-adaptation port committed and
   pushed as `748b68f` (= `origin/main`), on top of the revert of the
   libmatchcl-based `estimate` WIP (`45562ca`, reverting `b129c03`);
@@ -1021,19 +1047,21 @@ Addon side (`~/dev/i.coregistration.opencl`, at `3832275`):
 ## 11. Fixable actions (23 December 2026, from the session that landed P13 and the geovision wiring)
 
 Smallest first. All five are ours: none waits on another project, though two
-are cheap only once something else happens. Status after this session: **1, 3, 4
-and 5 are done** (the leak in 0.1.2; the clock provenance, which turned out to
-need ±35 % on every timing here rather than a clock label; `pth_check`, whose
+are cheap only once something else happens. **All five are now done**: 1, the
+leak, fixed in 0.1.2; 3, the clock provenance, which turned out to need
+±35 % on every timing here rather than a clock label; 4, `pth_check`, whose
 fixtures were never actually unavailable — they are checked in now and the
-checkpoint readers are green here; and the search golden, `golden_check` on a
-chip of a real orthophoto, worst corner error 0.8 cm against ground truth from
-the files' own geotransforms); only **2** is left, and the warning this session
-attached to it was wrong: `origin/main` is an ancestor of HEAD, so that merge is
-a plain fast-forward and nothing becomes unreachable. What `git lfs fsck` did
-find is 9 tif files committed as raw git blobs although `.gitattributes` puts
-them behind the LFS filter; they are pointers now, forward-only, no history
-rewritten. Two things this
-session found that no row asked for: `ops_check`/`ops_compare.py` and
+checkpoint readers are green here; 5, the search golden, `golden_check` on a chip
+of a real orthophoto, worst corner error 0.8 cm against ground truth from the
+files' own geotransforms; and 2, the publish, closed 23 December by
+`git push origin lfs-migrated:main`, so `main` is `797c3ae` and GitHub's default
+branch carries 0.1.2. The warning this session had attached to 2 was wrong
+(§10.4 corrects it): `origin/main` was an ancestor of HEAD, the merge a plain
+fast-forward, nothing made unreachable. What `git lfs fsck` did find is 9 tif
+files committed as raw git blobs although `.gitattributes` puts them behind the
+LFS filter; they are pointers now, forward-only, no history rewritten.
+
+Two things this session found that no row asked for: `ops_check`/`ops_compare.py` and
 `robust_compare.py` run here after all (§10.1's correction), and the packaging
 staging trees were being committed — 62 binaries in `12d7884` and `a3956f9`,
 untracked and fixed in `.gitignore`, whose comment says why the next
@@ -1042,7 +1070,7 @@ untracked and fixed in `.gitignore`, whose comment says why the next
 | # | Action | Where | Estimate | How to tell it is done |
 |---|---|---|---|---|
 | 1 | Free the run state on the success paths: §5's known leak, now with a live long-lived caller (geovision keeps one matcher for the life of its MCP server process, and every `locate()` that reaches RoMa pays a few MB) | `src/run.c` — the `return MATCHCL_OK` of `matchcl_match` (at 519), `matchcl_dense` (at 749) and `matchcl_match_dense` (at 932): free what the error paths free (`rs`, `img1`, `img2`, `v1`, `v2`, the mapped buffers), the way `search.c` does on both paths | 30 min + rebuild | a `tests/leak_check.c` (no valgrind on this machine): one context and matcher, 40 `matchcl_match` calls on a 512x512 pair, reading `VmRSS` from `/proc/self/status` before and after, failing above ~1 MB of growth; add it to the run list beside `api_check`. `search_check`, `tiles_check`, `api_check` green, then rebuild the four packages | **done** 23 Dec 2026, in 0.1.2. `run_state_free()` in `src/run.c`, the shape `search.c` already had, called on both paths of all three entry points; the three repeated error-path free lists are gone. The check went into `tests/api_check.c` rather than its own binary: a run needs a device and weights, and `api_check` already holds a loaded matcher and a 512x512 three-band pair, so a separate check would rebuild all of that to read one number. It repeats each entry point the matcher serves — 6 runs of `match` on the first loadable matcher, and 3 each of `dense` and `match_dense` on `<roma>` when that one is sparse (`match` is covered; a RoMa run costs seconds, and a 13 MB leak shows in one run). Measured **0 kB** on all three; with the success frees patched out again, **+39 988 kB** over 6 `match` runs, **+87 264 kB** over 3 `dense` runs, **+29 184 kB** over 3 `match_dense` runs — 40x to 85x the 1 MiB limit, so the pass does not rest on the margin. It caught two flaws in itself first: the live matcher is fixed at 384 cells by the search section that follows, so the check had to move before it; and a refused run measures nothing, so a refused warm-up now says SKIP instead of counting flat memory as a pass. `api_check` costs 3 min on this machine (iGPU, on battery) where it cost 28 s: fifteen extra runs. `search_check`, `tiles_check`, `estimate_check`, `sample_check`, `robust_check` green. The four packages are rebuilt for the install step, not by `make`: built the same day, lintian clean, installed. Geovision measured the client side of it — 8 same-size `locate()` calls on real orthophoto, VmRSS **+38 564 kB on 0.1.1 against +1 252 kB on 0.1.2** (its TODO row 24).
-| 2 | Put 0.1.2 on the branch GitHub publishes | `origin/main` = `adb81b9` (P9) while `lfs-migrated` is 13 commits ahead at `d9e785f`; the repo's default branch is `main`, so the public tree has no `matchcl_search`, none of §5's three fixes, no 0.1.2 changelog and no `golden_check`. Re-measured 23 Dec 2026: `git merge-base --is-ancestor origin/main HEAD` is **true** and `git push --dry-run origin HEAD:main` prints `adb81b9..d9e785f` with no force and no LFS upload, so it is a clean fast-forward — the note that it would delete LFS objects was wrong, and §10.4 says so now. Either `git checkout main && git merge --ff-only lfs-migrated && git push`, or a PR, or make `lfs-migrated` the default and name it in the README's build section. Pushing also uploads the ~5.9 MB of LFS objects that `d9e785f` newly needs | 5 min | `gh api repos/YannChemin/matching_opencl/commits/main` reports the tip of `lfs-migrated` (`d9e785f` when this line was written), or the README names the branch a build must check out |
+| 2 | Put 0.1.2 on the branch GitHub publishes | Was: `origin/main` = `adb81b9` (P9) while `lfs-migrated` was 14 commits ahead; the repo's default branch is `main`, so the public tree had no `matchcl_search`, none of §5's three fixes, no 0.1.2 changelog and no `golden_check`. Re-measured 23 Dec 2026: `git merge-base --is-ancestor origin/main HEAD` is **true** and `git push --dry-run origin HEAD:main` printed `adb81b9..3519290` with no force and no LFS upload, so it is a clean fast-forward — the note that it would delete LFS objects was wrong, and §10.4 says so now. Do **not** check `main` out and merge: on the old tip that produces 9 phantom modifications and aborts the merge (§10.4 has the diagnosis and the checks). Done by ref instead on 23 Dec 2026 — `git branch -f main lfs-migrated`, after `git checkout -f` off the stuck `main` — so local `main` became `797c3ae` too and both branches check out with a clean status | 5 min | **done** 23 Dec 2026 by `git push origin lfs-migrated:main`: `gh api repos/YannChemin/matching_opencl/commits/main` reports **`797c3ae`** and `default branch: main`, so the public tree now carries `matchcl_search`, the three §5 fixes, 0.1.2 with the leak gone, `pth_check`'s checked-in fixtures and `golden_check`. No checkout of the old `main` was needed, which was the point — the refspec push walked straight past the LFS-filter trap §10.4 documents. `lfs-migrated` and `main` name the same commit, so the branch label can be retired whenever you like |
 | 3 | Write the clocks next to the timings, and retire one wrong note | every timing here and in `doc/pairs.md` was taken at whatever clocks the igpu had: the same 200x200 RoMa pair measured 8 s in the morning and 84 s later with `/sys/class/drm/card0/gt_act_freq_mhz` stuck at 100 MHz (ceiling 1300). That flapping also faked a finding of this session — "a non-contiguous numpy array costs 2.7x": interleaved contiguous / strided / contiguous runs gave 18.5 / 12.2 / 20.5 s and 11.4 / 17.9 / 17.7 s, no direction, and there is no such cost to find (`matchcl_image_from_array` takes a stride, `run.c:202` advances rows by it, and `python/matchcl.py:534` packs non-contiguous input anyway). Action: note the observed `gt_act_freq_mhz` beside the timings that carry weight, and retake the per-window RoMa number geovision quotes to its caller ("about 10 s a window", on which its 24-window ceiling rests) | 30-45 min | **done** 23 Dec 2026. §5 carries a "What a timing here is worth" block after the Cost block: how to sample (samples into a file, then the peak — a pipeline into `sort` buffers and prints nothing on Ctrl-C, which is the version first written here and then tested), the three sysfs files, and the measured reason one read is worthless: 198 samples over 40 s around a 2 s DISK match read **139 times as 0**, 58 times as 1300 and once as 100, the boost outliving the run by ~11 s. `doc/pairs.md` turned out to hold no timings at all, so there was nothing to annotate; row 5 will put numbers there and their clocks with them. The retaken number, with its clock on record: geovision's four-window search golden, five `--fresh` runs the same day at **41.8, 43.2, 43.3, 55.3 and 56.7 s** = 10-14 s a window, which is what the client's window-cost comment and its 24-window budget now say, against the ~9 s claimed here. `bench/search_golden.py` samples the clock every 0.2 s during its own run and prints the median and peak with the seconds. And the measurement's own limit, found in the act of measuring: all five runs sat at the 1300 MHz ceiling and the **slowest had the highest sampled median** (1300 MHz at 55.3 s, 1050 MHz at 43.3 s), so a sampled clock explains a 10x stall and not a 35 % one — a timing on this hardware carries about ±35 %, which geovision's Timings entry now says in place of "at full clocks", and `doc/pairs.md`'s future numbers should carry the same bar. Nothing to retire in this repository: the 2.7x claim lived only in geovision's README, where its interleaved reruns retracted it |
 | 4 | Make `pth_check` runnable, or say what it needs | `tests/pth_check.c` is built by CMake but its four checkpoint fixtures come from `python3 tests/pth_make.py <dir>`, which needs the PyTorch reference venv (`venv_ref`) that no longer exists here. Action: rebuild that venv, or state in §10.1 and `pth_check.c`'s header that the check runs only with it, so a later session does not read "not run" as a failure | 45 min with the venv, 10 min for the note | **done** 23 Dec 2026, and the premise was wrong: the **system python3 has torch 2.6.0+debian**, so `python3 tests/pth_make.py <dir>` ran as-is, and the addon's `venv_ref` is still on disk anyway. `./pth_check` is **green, 13 checks, 0 failures** — the checkpoint readers (`src/pth.c`, on every matcher load) were unverified here for a long stretch of this project. Rather than write the "cannot run" note, the four fixtures went into the repository at `tests/golden/pth` (4.1 KB, plain blobs, not LFS: `.gitattributes` covers only `.npy` and `.tif`), so the check runs on a machine with no torch at all; `pth_make.py` regenerates them where torch exists. A missing fixture used to abort through the library's fatal error, exit 134, indistinguishable from a library bug; `main` now checks readability first and exits **2** saying `NOT RUN` and how to get the fixtures. Verified three ways: with the checked-in folder, green; with an absent folder, exit 2 and the message; with a 400-byte truncated `zipfile.pth`, still exit 134 and a named format — the precheck covers absence only, so a corrupt file is still caught |
 | 5 | A real cross-sensor search golden | search is pinned by the synthetic pairs (`tests/search_check.c`'s 18 150 plans, `api_check`'s end-to-end) and §5's CLI runs on `~/RSDATA`; the addon's `expeSiteAlpha_lidar` goldens cannot serve — its own point clouds there have no mode (DISK keeps 16 of 1160 as inliers). Action, revised 23 Dec 2026: not a cross-sensor pair. The drone-to-LiDAR-HD version is documented above as having no mode, so it pins nothing; a same-sensor pair from a real orthophoto does work. Geovision's `bench/search_golden.py` + `bench/fetch_geopf_ortho.py` landed its half the same day (a chip out of IGN BD ORTHO at 0.2 m resampled to 0.25 m, searched in a window of the same map: offset 0.0 m, 834 inliers, 43-45 s), so the library-side version reuses that pair rather than inventing one: write the chip and the window under `tests/pairs/`, assert the median cell and the inlier count of `matchcl_search` over them, and record them in `doc/pairs.md`. Geovision's client-side half is its TODO row 25, done | 1-2 h | **done** 23 Dec 2026 as its own check: `tests/golden_check.c` + `tests/pairs/build_real_pair.py`. The pair geovision's bench cut (chip 200x200 = 50 m, window 320x260 at 0.25 m, truth cell (70, 30)) is written as two raw interleaved u8 dumps, because only the command links GDAL and a check of the library must read a photograph with nothing but `fread()`. Measured here (Iris Xe, libmatchcl0 0.1.2, defaults plus `num=5000`, affine/superansac at 12 cells): **800 matches, 800 inliers**, worst corner error **0.03 cells = 0.8 cm**, median 0.02, scale 1.0002 x 1.0000, 39-45 s. The positions were identical in every run, so the seconds carry row 3's ±35 % and the answer carries none. `doc/pairs.md` §4 holds the pair and these numbers. All three exit paths were exercised: **0** green; **1** against a `pair.txt` whose truth was shifted 3 cells, which it reported as 0.75 m — the assertion bites rather than passing on an empty room; **2 NOT RUN** when the pair, a wrong-sized dump or the weights are missing, printing the rebuild command. The dumps are gitignored (IGN Licence Ouverte, kept local like the orthophoto they came from) while `pair.txt` and `pair.json` are tracked, so a machine without the imagery reads NOT RUN against the recorded sha256 instead of inventing a result. The builder also refuses a chip that does not lie inside its own reference |
